@@ -72,8 +72,14 @@ class WelcomeScreen(Screen):
             self._show_wizard(False)
 
     def _toggle_blink(self) -> None:
-        # timer może zadziałać tuż po zamknięciu ekranu (przejście do logowania) — wtedy przycisku już nie ma
-        if not self.is_attached or self.app.screen is not self:
+        # timer może zadziałać tuż po zamknięciu ekranu (przejście do logowania) — wtedy przycisku już nie ma,
+        # a w trakcie podmiany ekranu stos bywa chwilowo pusty (ScreenStackError — widoczne na Windows)
+        if not self.is_attached:
+            return
+        try:
+            if self.app.screen is not self:
+                return
+        except Exception:
             return
         self._blink = not self._blink
         for button in self.query("#start-btn").results(Button):
