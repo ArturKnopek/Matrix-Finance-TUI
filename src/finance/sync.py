@@ -17,7 +17,11 @@ Zasada („komputer = baza główna”):
   nadawczej” (tabela sync_outbox) i od razu stosuje ją u siebie.
 * Komputer przy synchronizacji czyta wszystkie pliki *.mfops z folderu, stosuje
   operacje, których jeszcze nie zna (tabela sync_applied), i zapisuje nową migawkę.
-  Przetworzone pliki trafiają do podfolderu „przetworzone”.
+  Stały plik telefonu (telefon-XXXXXX.mfops) zostaje na miejscu — telefon nadpisuje go sam
+  („zapamiętany plik” na Androidzie); komputer pomija go, gdy się nie zmienił. Pozostałe
+  pliki (np. „telefon (1).mfops” z Udostępnij) trafiają do podfolderu „przetworzone”.
+* Migawka jest nadpisywana W MIEJSCU (ten sam plik w OneDrive), więc telefon, który
+  zapamiętał ten plik, dalej ma do niego dostęp.
 * Telefon po wczytaniu migawki usuwa ze skrzynki operacje potwierdzone przez
   komputer (zastosowane albo odrzucone), a pozostałe stosuje ponownie — nic nie ginie,
   nawet jeśli plik z operacjami zostanie zapisany kilka razy (np. „telefon (1).mfops”).
@@ -33,6 +37,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import shutil
 import uuid
 from dataclasses import dataclass, field
@@ -413,6 +418,8 @@ def sync_folder_now(folder: Optional[Path] = None, password: Optional[str] = Non
     result = SyncResult(folder=folder)
     processed = folder / PROCESSED_DIR
     for path in _ops_files(folder):
+        if LIVE_OPS_FILE.match(path.name) and _file_digest(path) == get_sync_setting(_live_key(path)):
+            continue  # stały plik telefonu bez zmian od ostatniej synchronizacji
         try:
             payload = _decrypt_json(path.read_bytes(), password, OPS_FORMAT)
         except (SyncError, OSError) as e:
@@ -421,20 +428,23 @@ def sync_folder_now(folder: Optional[Path] = None, password: Optional[str] = Non
         applied, rejected = apply_ops_payload(payload)
         result.applied += applied
         result.rejected += rejected
+        result.processed_files += 1
+        if LIVE_OPS_FILE.match(path.name):  # stały plik telefonu: zostaje (telefon nadpisuje go w miejscu)
+            set_sync_setting(_live_key(path), _file_digest(path))
+            continue
         processed.mkdir(exist_ok=True)
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
         try:
             shutil.move(str(path), str(processed / f"{stamp}_{path.name}"))
         except OSError:
             pass  # np. plik jeszcze synchronizowany — następnym razem zostanie pominięty (operacje znane)
-        result.processed_files += 1
     _trim_processed(processed)
     snapshot = folder / SNAPSHOT_FILE
     fingerprint = data_fingerprint()
     unchanged = (only_if_changed and snapshot.exists() and not result.processed_files
                  and fingerprint == get_sync_setting(SET_DATA_HASH))
     if not unchanged:
-        write_atomic(snapshot, build_snapshot_bytes(password))
+        write_in_place(snapshot, build_snapshot_bytes(password))
         result.snapshot = snapshot
         with open_user_db(write=True) as conn:
             set_setting_in(conn, SET_DATA_HASH, fingerprint)
@@ -451,6 +461,33 @@ def _ops_files(folder: Path) -> List[Path]:
     if parent != folder and parent.is_dir():
         files += [p for p in parent.glob(f"telefon-*{OPS_SUFFIX}") if p.is_file()]
     return sorted(files, key=lambda p: p.stat().st_mtime)
+
+
+LIVE_OPS_FILE = re.compile(r"^telefon-[0-9a-f]{6}\.mfops$")
+
+
+def _live_key(path: Path) -> str:
+    return f"sync_ops_digest_{path.name}"
+
+
+def _file_digest(path: Path) -> str:
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError:
+        return ""
+
+
+def write_in_place(path: Path, data: bytes) -> None:
+    """Nadpisuje istniejący plik w miejscu (OneDrive zachowuje ten sam plik — telefon nie traci do niego dostępu).
+    Nowy plik — zapis atomowy."""
+    if not path.exists():
+        write_atomic(path, data)
+        return
+    with open(path, "r+b") as fh:
+        fh.write(data)
+        fh.truncate()
+        fh.flush()
+        os.fsync(fh.fileno())
 
 
 def _trim_processed(processed: Path) -> None:

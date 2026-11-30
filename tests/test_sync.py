@@ -48,9 +48,11 @@ def _phone_pull(d: Devices) -> sync.SnapshotImport:
     return sync.import_snapshot_bytes((d.folder / sync.SNAPSHOT_FILE).read_bytes(), PASSWORD)
 
 
-def _phone_push(d: Devices, name: str = None) -> None:
+def _phone_push(d: Devices, name: str = None) -> str:
     d.use("phone")
-    (d.folder / (name or sync.ops_file_name())).write_bytes(sync.build_ops_file(PASSWORD))
+    name = name or sync.ops_file_name()
+    (d.folder / name).write_bytes(sync.build_ops_file(PASSWORD))
+    return name
 
 
 def test_full_round_trip_phone_and_pc(devices):
@@ -82,7 +84,7 @@ def test_full_round_trip_phone_and_pc(devices):
     assert len(sync.pending_ops()) == 6
 
     # telefon zapisuje plik dwa razy (np. OneDrive nadał nazwę „(1)”) — operacje mają się wykonać raz
-    _phone_push(d)
+    live_name = _phone_push(d)
     _phone_push(d, "telefon (1).mfops")
 
     # komputer w tym czasie też coś dodał
@@ -91,7 +93,8 @@ def test_full_round_trip_phone_and_pc(devices):
     result = sync.sync_folder_now(d.folder)
     assert len(result.applied) == 6 and not result.rejected
     assert result.processed_files == 2
-    assert not list(d.folder.glob("*.mfops"))  # przetworzone pliki przeniesione
+    # stały plik telefonu zostaje (telefon nadpisuje go w miejscu), kopia „(1)” trafia do „przetworzone”
+    assert [p.name for p in d.folder.glob("*.mfops")] == [live_name]
     pc_view = _balances()
     assert pc_view == {"Karta": round(900 - 25.5 - 100 - 50 - 10 - 60, 2), "Gotówka": 180.0,
                        "Oszczędnościowe": 600.0}
@@ -206,3 +209,31 @@ def test_default_folder_prefers_onedrive_env(monkeypatch, tmp_path):
     monkeypatch.setenv("OneDrive", str(onedrive))
     assert sync.default_sync_folder() == onedrive / "MatrixFinance"
     assert sync.onedrive_detected()
+
+
+def test_live_phone_file_stays_and_snapshot_keeps_identity(devices):
+    """Telefon z zapamiętanymi plikami (Android): nadpisuje stały plik zmian, czyta tę samą migawkę."""
+    d = devices
+    sync.sync_folder_now(d.folder)
+    snapshot = d.folder / sync.SNAPSHOT_FILE
+    inode = snapshot.stat().st_ino
+    _phone_pull(d)
+    sync.record_op("tx.add", {"uid": sync.new_uid("tx"), "date": f"{YM}-13", "type": "Wydatek",
+                              "category": "Jedzenie", "account": "Karta", "shop": "Lidl", "amount": 11, "desc": ""})
+    live_name = _phone_push(d)
+    d.use("pc")
+    first = sync.sync_folder_now(d.folder)
+    assert len(first.applied) == 1 and (d.folder / live_name).exists()
+    assert snapshot.stat().st_ino == inode  # migawka nadpisana w miejscu — ten sam plik w OneDrive
+    again = sync.sync_folder_now(d.folder, only_if_changed=True)
+    assert again.processed_files == 0 and again.snapshot is None  # plik bez zmian — pominięty
+    # telefon dopisuje kolejną zmianę do tego samego pliku
+    _phone_pull(d)
+    sync.record_op("tx.add", {"uid": sync.new_uid("tx"), "date": f"{YM}-14", "type": "Wydatek",
+                              "category": "Jedzenie", "account": "Karta", "shop": "Żabka", "amount": 6, "desc": ""})
+    _phone_push(d)
+    d.use("pc")
+    third = sync.sync_folder_now(d.folder)
+    assert len(third.applied) == 1 and "Żabka" in third.applied[0]
+    shops = [t["shop"] for t in ledger.fetch_transactions(month_filter=YM)]
+    assert shops.count("Lidl") == 2 and shops.count("Żabka") == 1  # 1×Lidl z przygotowania + 1×Lidl z telefonu

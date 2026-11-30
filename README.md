@@ -46,6 +46,7 @@ Aplikacja na Androida — osobny projekt **[Matrix Finance Mobile](https://githu
 * komputer zapisuje zaszyfrowaną migawkę danych `MatrixFinance.mfsync` (po zalogowaniu, co 2 minuty, gdy coś się zmieniło, i przy wyjściu; ręcznie `Ctrl+Y`),
 * telefon wczytuje migawkę i odkłada swoje zmiany (wydatki, dochody, przelewy, wpłaty na cele, korekty sald i kopert) w pliku `*.mfops` w tym samym folderze,
 * komputer dopisuje zmiany z telefonu — każdą tylko raz, nawet jeśli plik zapisano kilka razy — i zapisuje nową migawkę; telefon po jej wczytaniu ma znowu komplet danych,
+* stały plik telefonu `telefon-XXXXXX.mfops` zostaje w folderze (aplikacja na Androida 1.5+ nadpisuje go sama po każdej zmianie — miejsce wybierane raz), a migawka jest nadpisywana w miejscu; inne pliki (np. „(1)” z Udostępnij) trafiają do podfolderu `przetworzone`,
 * zmiana, której nie da się wykonać (np. cel usunięty na komputerze), jest odrzucana i telefon o tym informuje,
 * oba pliki są szyfrowane hasłem synchronizacji (AES/Fernet, PBKDF2).
 

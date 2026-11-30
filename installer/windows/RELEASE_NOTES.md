@@ -13,7 +13,9 @@ Pobierz **`MatrixFinance-Setup-<wersja>.exe`** (poniżej, w sekcji *Assets*) i u
 
 Wymagania: Windows 10 lub 11, 64-bit. Instalacja cicha: `MatrixFinance-Setup-<wersja>.exe /S`.
 
-**Nowości:** kredyty i zakupy na raty (Konta → Ctrl+N → Zobowiązania; raty księgują się same), własny rodzaj konta, tryb stanów początkowych bez historii (Ustawienia), poprawiona zmiana motywu kolorów; synchronizacja z aplikacją na Androida przez OneDrive (Ustawienia → Synchronizacja z telefonem, `Ctrl+Y`).
+**Nowe w 2.3.1:** współpraca z aplikacją na Androida 1.5 („zapamiętane pliki” — miejsce w OneDrive wybierane na telefonie raz): stały plik zmian telefonu `telefon-XXXXXX.mfops` zostaje w folderze (telefon nadpisuje go sam; bez zmian — pomijany), a `MatrixFinance.mfsync` jest nadpisywany w miejscu, więc telefon nie traci do niego dostępu.
+
+**Nowości 2.3:** kredyty i zakupy na raty (Konta → Ctrl+N → Zobowiązania; raty księgują się same), własny rodzaj konta, tryb stanów początkowych bez historii (Ustawienia), poprawiona zmiana motywu kolorów; synchronizacja z aplikacją na Androida przez OneDrive (Ustawienia → Synchronizacja z telefonem, `Ctrl+Y`).
 Aplikacja na telefon: repozytorium Matrix-Finance-Mobile.
 
 Inne systemy (Linux, macOS) i uruchamianie ze źródeł — zobacz README.
