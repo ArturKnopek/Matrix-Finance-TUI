@@ -355,9 +355,18 @@ def test_budget_only_in_one_month(user_db):
     # powrót do zwykłego budżetu
     envelopes.clear_month_budget(c_id, "2027-01")
     assert _env("2027-01", "Miasto")["budget"] == 50
+    # „tylko” → „na stałe” z tą samą kwotą: 100 zł od stycznia dalej
+    envelopes.set_budget(c_id, "2027-01", 100, "only")
+    envelopes.update_category(c_id, "Miasto", 100, budget_scope="from", month="2027-01")
+    assert _env("2027-01", "Miasto")["budget_scope"] == "from_here" and _env("2027-04", "Miasto")["budget"] == 100
+    assert _env("2026-12", "Miasto")["budget"] == 50
+    # „tylko” ze zwykłą kwotą usuwa wyjątek miesiąca
+    envelopes.set_budget(c_id, "2027-02", 30, "only")
+    envelopes.update_category(c_id, "Miasto", 100, budget_scope="only", month="2027-02")
+    assert _env("2027-02", "Miasto")["budget_scope"] == "from"
     # zmiana nazwy bez zmiany kwoty nie tworzy wpisu „tylko w tym miesiącu”
-    envelopes.update_category(c_id, "Wyjścia", 50, budget_scope="only", month="2027-03")
-    assert _env("2027-03", "Wyjścia")["budget_scope"] == "default"
+    envelopes.update_category(c_id, "Wyjścia", 100, budget_scope="only", month="2027-03")
+    assert _env("2027-03", "Wyjścia")["budget_scope"] == "from" and _env("2027-03", "Wyjścia")["budget"] == 100
 
 
 def test_budget_from_month_keeps_earlier_months(user_db):

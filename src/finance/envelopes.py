@@ -130,7 +130,12 @@ def update_category(c_id: int, name: str, limit_amount: float, rollover: Optiona
     "all" (wszystkie miesiące); None — dawne zachowanie (zmiana budżetu domyślnego)."""
     scope = budget_scope if budget_scope in BUDGET_SCOPES else None
     month = valid_month(month) or datetime.now().strftime("%Y-%m")
-    if scope in ("only", "from") and abs(budget_for(c_id, month)[0] - float(limit_amount or 0.0)) < 0.005:
+    amount = float(limit_amount or 0.0)
+    current, current_scope = budget_for(c_id, month)
+    usual = budget_for(c_id, month, skip_only=True)[0]
+    if scope == "only" and abs(usual - amount) < 0.005:
+        scope = "clear" if current_scope == "only" else "keep"  # zwykła kwota — bez wyjątku na ten miesiąc
+    elif scope in ("only", "from") and abs(current - amount) < 0.005 and (scope == "only" or current_scope != "only"):
         scope = "keep"  # budżet w tym miesiącu bez zmian — nic nie zapisujemy
     try:
         with open_user_db(write=True) as conn:
@@ -156,7 +161,9 @@ def update_category(c_id: int, name: str, limit_amount: float, rollover: Optiona
     except sqlite3.IntegrityError:
         return False, "Koperta o tej nazwie już istnieje!"
     if scope in ("only", "from"):
-        set_budget(c_id, month, float(limit_amount or 0.0), scope)
+        set_budget(c_id, month, amount, scope)
+    elif scope == "clear":
+        clear_month_budget(c_id, month)
     return True, ""
 
 
@@ -207,12 +214,12 @@ def _budget_in(plans: Dict[int, Dict[str, Any]], cat: Any, ym: str, skip_only: b
     return float(cat["limit_amount"] or 0.0), "default"
 
 
-def budget_for(c_id: int, ym: str) -> Tuple[float, str]:
+def budget_for(c_id: int, ym: str, skip_only: bool = False) -> Tuple[float, str]:
     with open_user_db() as conn:
         cat = conn.execute("SELECT * FROM categories WHERE id = ?", (c_id,)).fetchone()
         if not cat:
             return 0.0, "default"
-        return _budget_in(_budget_plans(conn), cat, ym)
+        return _budget_in(_budget_plans(conn), cat, ym, skip_only)
 
 
 def set_budget(c_id: int, ym: str, amount: float, scope: str = "only") -> None:
