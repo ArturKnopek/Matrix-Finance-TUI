@@ -812,3 +812,38 @@ def test_login_requires_yubikey(user_db):
         run(scenario())
     finally:
         yubikey.set_backend(None)
+
+
+def test_envelope_dialog_rollover_since_and_budget_tile(user_db):
+    from src.finance import envelopes
+    from src.finance.storage import set_active_month_str
+    from src.ui.forms import EnvelopeDialog
+
+    db = user_db
+    envelopes.add_category("Prąd", 100)
+
+    async def scenario():
+        app = _app()
+        async with app.run_test(size=(120, 40)) as pilot:
+            await _open_dashboard(app, pilot, db)
+            set_active_month_str("2026-11")  # użytkownik ogląda listopad
+            row = next(c for c in envelopes.get_all_categories_data() if c["name"] == "Prąd")
+            app.push_screen(EnvelopeDialog(row))
+            await pilot.pause(0.3)
+            dlg = app.screen
+            assert not dlg.query_one("#row-since").display  # ukryte, dopóki koperta nie jest elastyczna
+            dlg.query_one("#f-rollover").value = True
+            await pilot.pause(0.2)
+            assert dlg.query_one("#row-since").display
+            assert dlg.query_one("#f-since").value == "2026-11"  # domyślnie oglądany miesiąc
+            await pilot.press("ctrl+s")
+            await pilot.pause(0.4)
+            set_active_month_str("2026-12")
+            app.screen.refresh_all_views()
+            await pilot.pause(0.3)
+
+    run(scenario())
+    cat = next(c for c in envelopes.get_all_categories_data() if c["name"] == "Prąd")
+    assert cat["rollover"] == 1 and cat["rollover_since"] == "2026-11"
+    dec = {e["name"]: e for e in envelopes.get_envelope_overview("2026-12")}["Prąd"]
+    assert dec["carried"] == 100 and dec["available"] == 200

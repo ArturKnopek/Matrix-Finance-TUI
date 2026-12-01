@@ -290,3 +290,48 @@ def test_html_report(user_db, tmp_path):
     path = data_io.save_monthly_report("2026-02", folder=tmp_path)
     text = path.read_text(encoding="utf-8")
     assert "Raport miesięczny 2026-02" in text and "&lt;script&gt;" in text
+
+
+# --------------------------------------------------------------------------- koperta elastyczna: „Przenoś od miesiąca”
+
+def test_flexible_envelope_carries_from_chosen_month(user_db):
+    """Prąd: 100 zł/mies., płacony co 2 miesiące — niewydane 100 zł z listopada daje 200 zł w grudniu."""
+    from src.finance import envelopes, ledger
+
+    ok, _ = envelopes.add_category("Prąd", 100, rollover=True, since="2026-11")
+    assert ok
+    cat = next(c for c in envelopes.get_all_categories_data() if c["name"] == "Prąd")
+    assert cat["rollover_since"] == "2026-11"
+    dec = {e["name"]: e for e in envelopes.get_envelope_overview("2026-12")}["Prąd"]
+    assert dec["carried"] == 100 and dec["available"] == 200
+    ledger.add_transaction("2026-12-10", "Wydatek", "Prąd", "Karta", "PGE", 195, "", True)
+    jan = {e["name"]: e for e in envelopes.get_envelope_overview("2027-01")}["Prąd"]
+    assert jan["carried"] == 5 and jan["available"] == 105
+    # zmiana „przenoś od” istniejącej koperty (np. włączona dopiero w grudniu, a reszta ma być z listopada)
+    envelopes.update_category(cat["id"], "Prąd", 100, True, since="2026-12")
+    assert {e["name"]: e for e in envelopes.get_envelope_overview("2026-12")}["Prąd"]["carried"] == 0
+    envelopes.update_category(cat["id"], "Prąd", 100, True, since="11.2026")
+    assert {e["name"]: e for e in envelopes.get_envelope_overview("2026-12")}["Prąd"]["carried"] == 100
+    assert envelopes.valid_month("2026-1") == "2026-01" and envelopes.valid_month("zle") is None
+
+
+def test_budget_summary_plan_and_left(user_db):
+    """„Do wydania” = plan z kopert (budżety + przeniesione + korekty) − wydatki; przekroczenia zmniejszają."""
+    from src.finance import envelopes, ledger
+
+    with storage_write() as conn:
+        conn.execute("UPDATE categories SET limit_amount = 400 WHERE name = 'Jedzenie'")
+        conn.execute("UPDATE categories SET limit_amount = 150 WHERE name = 'Transport'")
+    envelopes.add_category("Prąd", 100, rollover=True, since="2026-11")
+    ledger.add_transaction("2026-12-02", "Wydatek", "Jedzenie", "Karta", "Lidl", 100, "", True)
+    ledger.add_transaction("2026-12-03", "Wydatek", "Transport", "Karta", "Orlen", 200, "", True)  # 50 ponad plan
+    s = envelopes.get_budget_summary("2026-12")
+    assert s["planned"] == 400 + 150 + 200  # Prąd: 100 + 100 z listopada
+    assert s["spent_all"] == 300 and s["left"] == 450
+    assert s["remaining"] == 300 + 0 + 200  # dawna wartość: bez przekroczeń
+
+
+def storage_write():
+    from src.finance.storage import open_user_db
+
+    return open_user_db(write=True)

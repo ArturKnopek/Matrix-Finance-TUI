@@ -639,8 +639,20 @@ class EnvelopeDialog(FormDialog):
                                                        f"{float(r.get('limit_amount') or 0):.2f}" if r else ""))
         yield form_row("", Checkbox("Elastyczna — niewydane środki przechodzą na kolejny miesiąc", id="f-rollover",
                                     value=bool(r.get("rollover"))), classes="checkbox-row")
-        yield Label("Przykład: budżet 500 zł, wydano 420 zł → w kolejnym miesiącu dostępne 580 zł.",
+        since = (r.get("rollover_since") if r.get("rollover") else None) or get_active_month_str()
+        yield form_row("Przenoś od miesiąca:", text_input("f-since", "RRRR-MM, np. 2026-11", since),
+                       row_id="row-since")
+        yield Label("Przykład: budżet 100 zł (np. prąd płacony co 2 miesiące), w listopadzie nic nie wydano → "
+                    "w grudniu dostępne 200 zł. „Przenoś od” = pierwszy miesiąc, którego reszta przechodzi dalej.",
                     classes="dialog-note")
+
+    def on_mount(self) -> None:
+        super().on_mount()
+        self.toggle_row("row-since", bool(self.value("f-rollover")))
+
+    def on_checkbox_changed(self, event: Checkbox.Changed) -> None:
+        if event.checkbox.id == "f-rollover":
+            self.toggle_row("row-since", bool(event.value))
 
     def submit_form(self) -> Any:
         name = self.value("f-name")
@@ -649,10 +661,16 @@ class EnvelopeDialog(FormDialog):
         budget = parse_amount(self.value("f-budget") or "0")
         if budget is None or budget < 0:
             raise FormError("Niepoprawny budżet.", "f-budget")
+        rollover = bool(self.value("f-rollover"))
+        since = None
+        if rollover:
+            since = env_api.valid_month(self.value("f-since"))
+            if not since:
+                raise FormError("Podaj miesiąc w formacie RRRR-MM (np. 2026-11).", "f-since")
         if self.row:
-            ok, msg = env_api.update_category(int(self.row["id"]), name, budget, bool(self.value("f-rollover")))
+            ok, msg = env_api.update_category(int(self.row["id"]), name, budget, rollover, since)
         else:
-            ok, msg = env_api.add_category(name, budget, bool(self.value("f-rollover")))
+            ok, msg = env_api.add_category(name, budget, rollover, since)
         if not ok:
             raise FormError(msg, "f-name")
         return {"message": f"Zapisano kopertę {name}."}

@@ -126,8 +126,10 @@ class EnvelopesView(ViewMixin, Vertical):
         stats = Text()
         stats.append("przychody ", style=p.muted)
         stats.append(money(summary["income"], ""), style=f"bold {p.positive}")
-        stats.append("  przydzielono ", style=p.muted)
-        stats.append(money(summary["budgeted"], ""), style=f"bold {p.text}")
+        stats.append("  plan ", style=p.muted)
+        stats.append(money(summary["planned"], ""), style=f"bold {p.text}")
+        stats.append("  zostało z planu ", style=p.muted)
+        stats.append(money(summary["left"], ""), style=f"bold {p.positive if summary['left'] >= 0 else p.negative}")
         stats.append("  do rozdysponowania ", style=p.muted)
         stats.append(money(summary["unallocated"], ""),
                      style=f"bold {p.positive if summary['unallocated'] >= 0 else p.negative}")

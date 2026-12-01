@@ -7,6 +7,13 @@ miesiąc: dostępne = budżet + przeniesione z poprzedniego miesiąca.
 
     przeniesione(m) = max(0, dostępne(m-1) - wydane(m-1))     liczone od `rollover_since`
 
+`rollover_since` = pierwszy miesiąc, którego reszta przechodzi dalej (np. „2026-11”: niewydane
+w listopadzie jest dostępne w grudniu). Ustawiany przy włączaniu elastyczności (domyślnie miesiąc,
+który oglądasz) albo ręcznie w edycji koperty („Przenoś od miesiąca”).
+
+Podsumowanie miesiąca: „plan” = suma dostępnych kwot kopert (budżety + przeniesione + korekty),
+„zostało z planu” = plan − wydatki we wszystkich kopertach (przekroczenia zmniejszają tę kwotę).
+
 Wydane w kopercie = wydatki - zwroty (dochody przypisane do tej kategorii).
 Przelewy i operacje na celach nie obciążają kopert.
 
@@ -72,14 +79,27 @@ def get_category_by_id(c_id: int):
         return conn.execute("SELECT * FROM categories WHERE id = ?", (c_id,)).fetchone()
 
 
-def add_category(name: str, limit_amount: float, rollover: bool = False) -> Tuple[bool, str]:
+def valid_month(value: Optional[str]) -> Optional[str]:
+    """„2026-11” / „2026-1” / „11.2026” -> „2026-11”; None, gdy niepoprawne."""
+    text = (value or "").strip()
+    for fmt in ("%Y-%m", "%m.%Y", "%m/%Y"):
+        try:
+            return datetime.strptime(text, fmt).strftime("%Y-%m")
+        except ValueError:
+            continue
+    return None
+
+
+def add_category(name: str, limit_amount: float, rollover: bool = False,
+                 since: Optional[str] = None) -> Tuple[bool, str]:
+    """since — od którego miesiąca reszta przechodzi dalej (domyślnie bieżący)."""
     try:
         with open_user_db(write=True) as conn:
             cur = conn.execute(
                 "INSERT INTO categories (name, limit_amount, rollover, rollover_since, created_at) "
                 "VALUES (?, ?, ?, ?, ?)",
                 (name, float(limit_amount or 0.0), 1 if rollover else 0,
-                 datetime.now().strftime("%Y-%m") if rollover else None, now_iso()),
+                 (valid_month(since) or datetime.now().strftime("%Y-%m")) if rollover else None, now_iso()),
             )
             conn.execute("UPDATE categories SET ct_code=? WHERE id=?", (make_code("CT", cur.lastrowid), cur.lastrowid))
         return True, ""
@@ -87,16 +107,22 @@ def add_category(name: str, limit_amount: float, rollover: bool = False) -> Tupl
         return False, "Koperta o tej nazwie już istnieje!"
 
 
-def update_category(c_id: int, name: str, limit_amount: float, rollover: Optional[bool] = None) -> Tuple[bool, str]:
+def update_category(c_id: int, name: str, limit_amount: float, rollover: Optional[bool] = None,
+                    since: Optional[str] = None) -> Tuple[bool, str]:
+    """since — od którego miesiąca reszta przechodzi dalej (np. „2026-11”); None = bez zmiany
+    (przy włączaniu elastyczności: bieżący miesiąc)."""
     try:
         with open_user_db(write=True) as conn:
             old = conn.execute("SELECT * FROM categories WHERE id = ?", (c_id,)).fetchone()
             if not old:
                 return False, "Nie ma takiej koperty"
             new_rollover = int(old["rollover"] or 0) if rollover is None else (1 if rollover else 0)
-            since = old["rollover_since"]
-            if new_rollover and not int(old["rollover"] or 0):
-                since = datetime.now().strftime("%Y-%m")  # przenoszenie liczone od teraz
+            since_old = old["rollover_since"]
+            if new_rollover and valid_month(since):
+                since_old = valid_month(since)
+            elif new_rollover and not int(old["rollover"] or 0):
+                since_old = datetime.now().strftime("%Y-%m")  # przenoszenie liczone od teraz
+            since = since_old
             conn.execute("UPDATE categories SET name=?, limit_amount=?, rollover=?, rollover_since=? WHERE id=?",
                          (name, float(limit_amount or 0.0), new_rollover, since, c_id))
             if old["name"] != name:
@@ -279,9 +305,14 @@ def get_budget_summary(month: str) -> Dict[str, float]:
     available = sum(e["available"] for e in envelopes)
     spent_in_envelopes = sum(max(0.0, e["spent"]) for e in envelopes if e["available"] > 0)
     remaining = sum(max(0.0, e["remaining"]) for e in envelopes if e["available"] > 0)
+    planned = sum(e["available"] for e in envelopes if e["available"] > 0)
+    spent_all = sum(max(0.0, e["spent"]) for e in envelopes)
     return {
         "income": income,
         "expense": expense,
+        "planned": planned,  # plan miesiąca: budżety + przeniesione + korekty
+        "spent_all": spent_all,  # wydatki we wszystkich kopertach (także poza planem)
+        "left": planned - spent_all,  # zostało z planu (przekroczenia je zmniejszają)
         "budgeted": budgeted,
         "carried": sum(e["carried"] for e in envelopes),
         "adjusted": sum(e["adjustment"] for e in envelopes),

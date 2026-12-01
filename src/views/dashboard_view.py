@@ -104,11 +104,13 @@ class DashboardView(WidthClassesMixin, ViewMixin, VerticalScroll):
             f"dostępne {money(nw['liquid'], '')} · ulokowane {money(invested + nw['goals'], '')}")
 
         b = get_budget_summary(month)
-        pct = b["spent"] / b["available"] * 100 if b["available"] > 0 else None
-        tone = "neg" if b["over_count"] else ""
-        sub = f"z {money(b['available'], '')} · przekroczone: {b['over_count']}" if b["available"] > 0 \
+        # plan z kopert (budżety + przeniesione + korekty) i ile z niego zostało (plan − wydatki w kopertach)
+        pct = b["spent_all"] / b["planned"] * 100 if b["planned"] > 0 else None
+        tone = "neg" if b["left"] < 0 else ("warn" if b["over_count"] else "")
+        sub = (f"plan {money(b['planned'], '')} · wydano {money(b['spent_all'], '')}"
+               + (f" · przekroczone: {b['over_count']}" if b["over_count"] else "")) if b["planned"] > 0 \
             else "ustaw budżety kopert (zakładka 3)"
-        self.query_one("#tile-budget", KpiTile).set(money(b["remaining"]), sub, tone, pct=pct)
+        self.query_one("#tile-budget", KpiTile).set(money(b["left"]), sub, tone, pct=pct)
 
         flow = b["income"] - b["expense"]
         self.query_one("#tile-flow", KpiTile).set(

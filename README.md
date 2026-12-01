@@ -6,7 +6,8 @@ Matrix Finance to kompleksowe narzędzie do prowadzenia **budżetu domowego poł
 
 ### Budżet kopertowy
 * **Koperty** — każda kategoria wydatków ma miesięczny budżet. Pulpit i zakładka *Koperty* pokazują: dostępne, wydane, pozostało i wykorzystanie (pasek).
-* **Koperty elastyczne (↻)** — niewydane środki przechodzą na kolejny miesiąc i zwiększają budżet (np. budżet 500 zł, wydano 420 zł → w kolejnym miesiącu dostępne 580 zł).
+* **Koperty elastyczne (↻)** — niewydane środki przechodzą na kolejny miesiąc i zwiększają budżet (np. budżet 500 zł, wydano 420 zł → w kolejnym miesiącu dostępne 580 zł). W edycji koperty pole **„Przenoś od miesiąca”** (RRRR-MM) wskazuje pierwszy miesiąc, którego reszta przechodzi dalej — np. prąd 100 zł/mies. płacony co 2 miesiące: „od 2026-11” → w grudniu dostępne 200 zł.
+* **Do wydania** (pulpit) — ile zostało z planu na ten miesiąc: plan z kopert (budżety + przeniesione + korekty) minus wydatki; przekroczenie którejś koperty zmniejsza tę kwotę.
 * **Do rozdysponowania** — ile przychodów nie zostało jeszcze przydzielonych do kopert.
 * **Korekty kopert** (`K`) — ręczne ustawienie kwoty „zostało”, dołożenie/odjęcie środków albo cofnięcie korekt miesiąca; **przesuwanie środków między kopertami** (`M`), np. z „Rozrywki” do „Jedzenia”.
 
