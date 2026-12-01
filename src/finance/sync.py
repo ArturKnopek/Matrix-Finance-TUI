@@ -217,6 +217,19 @@ def _op_envelope_move(d: Dict[str, Any], strict: bool) -> None:
         env_api.adjust_envelope(dst, d["ym"], amount, f"Przesunięcie z: {d['source']}")
 
 
+def _op_savings_save(d: Dict[str, Any], strict: bool) -> None:
+    """Odłożenie na oszczędności (wolne środki i reszty z kopert) — te same wpisy na telefonie i komputerze."""
+    from src.finance import savings
+
+    group = d["group"]
+    if _row_id_by_uid(f"{group}:out") or _row_id_by_uid(f"{group}:goal"):
+        return
+    target = f"goal:{_goal_id(d)}" if d.get("target_kind") == "goal" else f"acc:{d['target']}"
+    parts = {_category_id(name): float(value) for name, value in (d.get("envelopes") or {}).items()}
+    savings.save_leftovers(d["ym"], d["source"], target, float(d.get("free") or 0.0), parts, d["date"],
+                           d.get("note") or "", group=group, strict=strict)
+
+
 OPERATIONS: Dict[str, Tuple[str, Callable[[Dict[str, Any], bool], None]]] = {
     "tx.add": ("Nowa transakcja", _op_tx_add),
     "tx.update": ("Edycja transakcji", _op_tx_update),
@@ -228,6 +241,7 @@ OPERATIONS: Dict[str, Tuple[str, Callable[[Dict[str, Any], bool], None]]] = {
     "envelope.adjust": ("Korekta koperty", _op_envelope_adjust),
     "envelope.set_remaining": ("Korekta koperty", _op_envelope_set),
     "envelope.move": ("Przesunięcie między kopertami", _op_envelope_move),
+    "savings.save": ("Odłożenie na oszczędności", _op_savings_save),
 }
 
 

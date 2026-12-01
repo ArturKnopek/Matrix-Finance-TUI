@@ -181,7 +181,8 @@ def get_insights(month: Optional[str] = None) -> List[Insight]:
     budget = get_budget_summary(month)
     if budget["income"] > 0 and budget["unallocated"] >= 50:
         tips.append(Insight("info", f"Do rozdysponowania {budget['unallocated']:,.2f} zł — przydziel do kopert "
-                                    f"(P) albo odłóż na oszczędności (O w Kopertach).".replace(",", " ")))
+                                    f"(Koperty › Plan miesiąca) albo odłóż na oszczędności (Koperty › Odłóż)."
+                                    .replace(",", " ")))
     elif budget["income"] > 0 and budget["unallocated"] < -0.5:
         tips.append(Insight("warn", f"Rozdysponowano o {-budget['unallocated']:,.2f} zł więcej, niż wpłynęło "
                                     f"(budżety + odłożone > przychody).".replace(",", " ")))

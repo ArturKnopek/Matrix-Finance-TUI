@@ -237,3 +237,57 @@ def test_live_phone_file_stays_and_snapshot_keeps_identity(devices):
     assert len(third.applied) == 1 and "Żabka" in third.applied[0]
     shops = [t["shop"] for t in ledger.fetch_transactions(month_filter=YM)]
     assert shops.count("Lidl") == 2 and shops.count("Żabka") == 1  # 1×Lidl z przygotowania + 1×Lidl z telefonu
+
+
+def test_phone_saving_operation_reaches_pc_once(devices):
+    """Telefon: „odłóż na oszczędności” (wolne środki + część koperty) — na komputerze te same wpisy, raz."""
+    from src.finance import savings
+
+    d = devices
+    sync.sync_folder_now(d.folder)
+    _phone_pull(d)
+    group = sync.new_uid("sav")
+    sync.record_op("savings.save", {"group": group, "ym": YM, "source": "Karta", "target_kind": "account",
+                                    "target": "Oszczędnościowe", "free": 50, "envelopes": {"Jedzenie": 100},
+                                    "date": f"{YM}-20", "note": "", "amount": 150})
+    phone_food = {e["name"]: e for e in envelopes.get_envelope_overview(YM)}["Jedzenie"]
+    phone_saved = envelopes.get_budget_summary(YM)["saved"]
+    assert phone_saved == 150 and phone_food["remaining"] == 800 - 100 - 100
+    name = _phone_push(d)
+    d.use("pc")
+    sync.sync_folder_now(d.folder)
+    (d.folder / name).write_bytes((d.folder / name).read_bytes())  # ten sam plik jeszcze raz
+    sync.sync_folder_now(d.folder)
+    food = {e["name"]: e for e in envelopes.get_envelope_overview(YM)}["Jedzenie"]
+    assert food["remaining"] == phone_food["remaining"]
+    assert envelopes.get_budget_summary(YM)["saved"] == phone_saved
+    assert _balances()["Oszczędnościowe"] == 650
+    rows = [t for t in ledger.fetch_transactions() if t["linked_group_id"] == group]
+    assert sorted(t["tx_uid"] for t in rows) == [f"{group}:in", f"{group}:out"]
+    # usunięcie na telefonie -> na komputerze znika przelew i korekta koperty
+    sync.sync_folder_now(d.folder)
+    _phone_pull(d)
+    sync.record_op("tx.delete", {"uid": f"{group}:out"})
+    name = _phone_push(d)
+    d.use("pc")
+    sync.sync_folder_now(d.folder)
+    food = {e["name"]: e for e in envelopes.get_envelope_overview(YM)}["Jedzenie"]
+    assert food["remaining"] == 700  # pieniądze wróciły do koperty
+    assert envelopes.get_budget_summary(YM)["saved"] == 0
+    assert savings.is_saving_transfer("Karta", "Oszczędnościowe")
+
+
+def test_phone_saving_to_goal(devices):
+    d = devices
+    sync.sync_folder_now(d.folder)
+    _phone_pull(d)
+    goal = goals.get_all_piggy_banks()[0]
+    group = sync.new_uid("sav")
+    sync.record_op("savings.save", {"group": group, "ym": YM, "source": "Karta", "target_kind": "goal",
+                                    "goal_id": goal["id"], "goal_name": goal["name"], "free": 70, "envelopes": {},
+                                    "date": f"{YM}-21", "note": "", "amount": 70})
+    _phone_push(d)
+    d.use("pc")
+    sync.sync_folder_now(d.folder)
+    assert float(goals.get_all_piggy_banks()[0]["current_amount"]) == 70
+    assert ledger.get_transaction_by_uid(f"{group}:goal") is not None

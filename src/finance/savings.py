@@ -121,11 +121,13 @@ def saving_targets() -> List[Tuple[str, str]]:
 
 def save_leftovers(ym: str, source: str, target: str, free_amount: float = 0.0,
                    envelope_amounts: Optional[Dict[int, float]] = None, day: Optional[str] = None,
-                   note: str = "") -> float:
+                   note: str = "", group: Optional[str] = None, strict: bool = True) -> float:
     """
     Odkłada na oszczędności: free_amount z „do rozdysponowania” + reszty z kopert (id -> kwota) w miesiącu ym.
     Koperty dostają korektę −kwota (zostało maleje), suma idzie przelewem source -> target
     (target: „acc:nazwa” albo „goal:id”) z miesiącem budżetu ym. Zwraca odłożoną kwotę.
+    group — stały identyfikator (operacja z telefonu: te same wpisy na obu urządzeniach);
+    strict=False — przy odtwarzaniu operacji z telefonu bez sprawdzania środków i stanu kopert.
     """
     envelope_amounts = {int(k): round(float(v), 2) for k, v in (envelope_amounts or {}).items() if round(float(v), 2)}
     free_amount = round(float(free_amount or 0.0), 2)
@@ -136,8 +138,9 @@ def save_leftovers(ym: str, source: str, target: str, free_amount: float = 0.0,
         raise ValueError("Podaj kwotę do odłożenia.")
     day = day or date.today().isoformat()
     note = note or f"{NOTE} ({ym[5:7]}.{ym[:4]})"
-    group = new_group_id("sav")
-    if envelope_amounts:
+    stable = bool(group)
+    group = group or new_group_id("sav")
+    if envelope_amounts and strict:
         from src.finance.envelopes import get_envelope_overview
 
         state = {e["id"]: e for e in get_envelope_overview(ym)}
@@ -148,20 +151,21 @@ def save_leftovers(ym: str, source: str, target: str, free_amount: float = 0.0,
                 raise ValueError(f"W kopercie {state[c_id]['name']} zostało tylko "
                                  f"{max(0.0, state[c_id]['remaining']):.2f} zł.")
     with open_user_db(write=True) as conn:
-        if not is_budget_account(conn, source):
+        if not is_budget_account(conn, source) and strict:
             raise ValueError("Odkładać można z konta codziennego (konto osobiste, gotówka, portfel).")
         for c_id, amount in envelope_amounts.items():
             conn.execute("INSERT INTO envelope_adjustments (category_id, ym, amount, note, created_at, link_group) "
                          "VALUES (?, ?, ?, ?, ?, ?)", (c_id, ym, -amount, NOTE, now_iso(), group))
         first_id = conn.execute("SELECT COALESCE(MAX(id), 0) FROM transactions").fetchone()[0]
         if target.startswith("goal:"):
-            move_goal_funds(conn, int(target[5:]), total, source, day, note)
+            move_goal_funds(conn, int(target[5:]), total, source, day, note, check_funds=strict,
+                            tx_uid=f"{group}:goal" if stable else None)
         elif target.startswith("acc:"):
             name = target[4:]
             kind_group = _account_groups(conn).get(name)
             if kind_group is None or kind_group in NOT_SAVINGS:
                 raise ValueError("Wybierz konto oszczędnościowe, inwestycyjne albo cel.")
-            _transfer(conn, source, name, total, day, note, group_id=group)
+            _transfer(conn, source, name, total, day, note, check_funds=strict, group_id=group)
         else:
             raise ValueError("Wybierz, dokąd odłożyć pieniądze.")
         conn.execute("UPDATE transactions SET budget_ym = ?, linked_group_id = COALESCE(linked_group_id, ?) "
