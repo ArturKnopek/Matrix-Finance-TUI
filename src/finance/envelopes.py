@@ -328,10 +328,17 @@ def get_envelope_adjustments(c_id: int, ym: str) -> List[sqlite3.Row]:
 
 
 def clear_envelope_adjustments(c_id: int, ym: str) -> int:
-    """Usuwa wszystkie korekty koperty w miesiącu. Zwraca liczbę usuniętych."""
+    """Usuwa korekty koperty w miesiącu (bez odłożeń na oszczędności — te cofa usunięcie przelewu).
+    Zwraca liczbę usuniętych."""
     with open_user_db(write=True) as conn:
-        return conn.execute("DELETE FROM envelope_adjustments WHERE category_id = ? AND ym = ?",
-                            (c_id, ym)).rowcount
+        return conn.execute("DELETE FROM envelope_adjustments WHERE category_id = ? AND ym = ? "
+                            "AND link_group IS NULL", (c_id, ym)).rowcount
+
+
+def clearable_adjustment(c_id: int, ym: str) -> float:
+    """Suma korekt, które da się cofnąć (bez odłożeń na oszczędności)."""
+    return round(sum(float(a["amount"] or 0.0) for a in get_envelope_adjustments(c_id, ym)
+                     if not a["link_group"]), 2)
 
 
 # =============================================================================

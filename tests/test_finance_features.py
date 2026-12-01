@@ -488,3 +488,47 @@ def test_autosave_counts_as_saved(user_db):
     autosave.save_autosave_rule("Karta", "income_percent", 10, "account", "Oszczędnościowe")
     ledger.add_transaction("2027-01-02", "Dochód", "Wynagrodzenie", "Karta", "Pensja", 5000, "", True)
     assert envelopes.get_budget_summary("2027-01")["saved"] == 500
+
+
+def test_saving_part_of_flexible_envelope_and_undo(user_db):
+    """Prąd ↻ 100 zł/mies.: w grudniu dostępne 200 — 150 przelewam na oszczędności, 50 przechodzi dalej.
+    Usunięcie przelewu przywraca pieniądze w kopercie."""
+    from src.finance import accounts as acc
+    from src.finance import savings
+
+    acc.add_account("Oszczędnościowe", 0.0, account_kind="savings")
+    envelopes.add_category("Prąd", 100, rollover=True, since="2026-11")
+    prad = _env("2026-12", "Prąd")
+    assert prad["available"] == 200
+    with pytest.raises(ValueError):
+        savings.save_leftovers("2026-12", "Karta", "acc:Oszczędnościowe", 0, {prad["id"]: 250}, day="2026-12-20")
+    savings.save_leftovers("2026-12", "Karta", "acc:Oszczędnościowe", 0, {prad["id"]: 150}, day="2026-12-20")
+    assert _env("2026-12", "Prąd")["remaining"] == 50
+    assert _env("2027-01", "Prąd")["carried"] == 50 and _env("2027-01", "Prąd")["available"] == 150
+    assert envelopes.get_budget_summary("2026-12")["saved"] == 150
+    # „cofnij korekty” nie rusza odłożenia (pieniądze są już na oszczędnościach)
+    assert envelopes.clear_envelope_adjustments(prad["id"], "2026-12") == 0
+    assert envelopes.clearable_adjustment(prad["id"], "2026-12") == 0
+    # usunięcie przelewu cofa też korektę koperty
+    tx = next(t for t in ledger.get_transactions_by_month("2026-12") if t["account_type"] == "Oszczędnościowe")
+    assert tx["budget_ym"] == "2026-12"
+    ledger.delete_transaction(tx["id"])
+    assert _env("2026-12", "Prąd")["remaining"] == 200
+    assert acc.get_account_balance("Oszczędnościowe") == 0 and acc.get_account_balance("Karta") == 1000
+    assert envelopes.get_budget_summary("2026-12")["saved"] == 0
+    assert savings.is_saving_transfer("Karta", "Oszczędnościowe") and not savings.is_saving_transfer("Karta", "Gotówka")
+
+
+def test_saving_to_goal_can_be_undone(user_db):
+    from src.finance import savings
+
+    envelopes.add_category("Wakacje", 300, rollover=True, since="2026-12")
+    goals.add_piggy_bank("Urlop", 3000, "Karta")
+    goal_id = goals.get_all_piggy_banks()[0]["id"]
+    env_id = _env("2026-12", "Wakacje")["id"]
+    savings.save_leftovers("2026-12", "Karta", f"goal:{goal_id}", 0, {env_id: 100}, day="2026-12-20")
+    assert float(goals.get_piggy_bank_by_id(goal_id)["current_amount"]) == 100
+    tx = next(t for t in ledger.get_transactions_by_month("2026-12") if t["entry_subtype"] == "goal_out")
+    ledger.delete_transaction(tx["id"])
+    assert float(goals.get_piggy_bank_by_id(goal_id)["current_amount"]) == 0
+    assert _env("2026-12", "Wakacje")["remaining"] == 300

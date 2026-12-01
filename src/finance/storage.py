@@ -525,6 +525,8 @@ def ensure_user_schema(conn: sqlite3.Connection, start_card: float = 0.0, start_
     ensure_column(conn, "categories", "rollover", "INTEGER NOT NULL DEFAULT 0")
     ensure_column(conn, "categories", "rollover_since", "TEXT")
     ensure_column(conn, "categories", "created_at", "TEXT")
+    # korekta „Odłożono na oszczędności” powiązana z przelewem (usunięcie przelewu cofa korektę)
+    ensure_column(conn, "envelope_adjustments", "link_group", "TEXT")
     conn.execute("UPDATE categories SET created_at=? WHERE created_at IS NULL", (stamp,))
 
     # --- CELE ---

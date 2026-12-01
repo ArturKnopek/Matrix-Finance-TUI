@@ -157,6 +157,9 @@ class TransactionDialog(FormDialog):
 # Przelew między kontami
 # =============================================================================
 
+FREE_MONEY = "__free__"
+
+
 class TransferDialog(FormDialog):
     SAVE_LABEL = "PRZELEJ"
 
@@ -174,11 +177,37 @@ class TransferDialog(FormDialog):
         yield form_row("Kwota (PLN):", amount_input("f-amount", value=self.amount))
         yield form_row("Data:", text_input("f-date", DATE_HINT))
         yield form_row("Tytuł:", text_input("f-note", "opcjonalnie"))
-        yield Label("Przelew nie jest wydatkiem ani dochodem — nie wpływa na budżet kopert.", classes="dialog-note")
+        month = get_active_month_str()
+        options = [("Wolne środki (do rozdysponowania)", FREE_MONEY)] + [
+            (f"{'↻ ' if e['rollover'] else ''}{e['name']}  (zostało {money(e['remaining'], '')})", str(e["id"]))
+            for e in env_api.get_envelope_overview(month) if e["remaining"] > 0.004]
+        yield form_row("Z koperty:", Select(options, value=FREE_MONEY, allow_blank=False, id="f-envelope",
+                                            classes="row-select"), row_id="row-envelope")
+        yield Label("", id="f-transfer-note", classes="dialog-note")
 
     def on_mount(self) -> None:
         super().on_mount()
+        self._update_saving()
         self.query_one("#f-amount").focus()
+
+    def on_select_changed(self, event: Select.Changed) -> None:
+        if event.select.id in ("f-source", "f-target"):
+            self._update_saving()
+
+    def _is_saving(self) -> bool:
+        from src.finance import savings
+
+        source, target = self.value("f-source"), self.value("f-target")
+        return bool(source and target and savings.is_saving_transfer(source, target))
+
+    def _update_saving(self) -> None:
+        saving = self._is_saving()
+        self.toggle_row("row-envelope", saving)
+        self.query_one("#f-transfer-note", Label).update(
+            "Przelew na oszczędności liczy się jako odłożone w miesiącu. Wybierz kopertę, z której pochodzą "
+            "pieniądze (np. część z koperty elastycznej ↻) — zmniejszy się o tę kwotę, a reszta przejdzie dalej. "
+            "„Wolne środki” zmniejszają kwotę do rozdysponowania." if saving else
+            "Przelew między własnymi kontami nie jest wydatkiem ani dochodem — nie wpływa na budżet kopert.")
 
     def submit_form(self) -> Any:
         source, target = self.value("f-source"), self.value("f-target")
@@ -186,6 +215,14 @@ class TransferDialog(FormDialog):
             raise FormError("Wybierz dwa różne konta.", "f-target")
         amount = parse_required_amount(self.value("f-amount"), "f-amount")
         day = parse_required_date(self.value("f-date"), "f-date")
+        envelope = self.value("f-envelope")
+        if self._is_saving() and envelope and envelope != FREE_MONEY:
+            from src.finance import savings
+
+            savings.save_leftovers(day[:7], source, f"acc:{target}", 0.0, {int(envelope): amount}, day,
+                                   self.value("f-note"))
+            name = (env_api.get_category_by_id(int(envelope)) or {"name": "?"})["name"]
+            return {"message": f"Odłożono {money(amount)} z koperty {name}: {source} → {target}."}
         acc_api.transfer_between_accounts(source, target, amount, day, self.value("f-note"))
         return {"message": f"Przelano {money(amount)}: {source} → {target}."}
 
@@ -810,9 +847,10 @@ class SaveLeftoversDialog(FormDialog):
     WIDE = True
     SAVE_LABEL = "ODŁÓŻ"
 
-    def __init__(self) -> None:
+    def __init__(self, focus_envelope: Optional[int] = None) -> None:
         from src.finance import savings
 
+        self.focus_envelope = focus_envelope
         self.month = get_active_month_str()
         self.finished = self.month < date.today().strftime("%Y-%m")
         self.summary = env_api.get_budget_summary(self.month)
@@ -841,23 +879,41 @@ class SaveLeftoversDialog(FormDialog):
             prefill = e["remaining"] if self.finished and not e["rollover"] else 0.0
             yield form_row(("↻ " if e["rollover"] else "") + e["name"][:22] + ":",
                            amount_input(f"f-e-{e['id']}", "0", f"{prefill:.2f}" if prefill else ""),
-                           info_line(f"f-ei-{e['id']}", Text(f"zostało {money(e['remaining'], '')}",
-                                                             style=palette().muted)), classes="plan-row")
+                           info_line(f"f-ei-{e['id']}", self._env_info(e, prefill)), classes="plan-row")
         yield form_row("Razem odłożę:", info_line("f-total", ""))
-        when = ("Miesiąc się skończył — podpowiadam resztę ze zwykłych kopert (elastyczne ↻ zbierają dalej)."
-                if self.finished else "Miesiąc trwa — reszty z kopert są jeszcze do wydania, wpisz je tylko, "
-                "jeśli chcesz odłożyć wcześniej.")
+        when = ("Miesiąc się skończył — podpowiadam resztę ze zwykłych kopert. Z kopert elastycznych (↻) wpisz, "
+                "ile odłożyć (np. część) — reszta przejdzie na kolejny miesiąc."
+                if self.finished else "Miesiąc trwa — reszty z kopert są jeszcze do wydania, wpisz je tylko, jeśli "
+                "chcesz odłożyć wcześniej (z koperty elastycznej ↻ możesz odłożyć część, reszta przejdzie dalej).")
         yield Label(f"{when} Pieniądze przejdą przelewem na wybrane konto lub cel; z kopert zniknie odłożona "
                     "kwota, a „do rozdysponowania” zmaleje — wszystko się zgadza. Odłożenie liczy się do "
                     f"budżetu {self.month[5:7]}.{self.month[:4]}, nawet jeśli robisz je później.",
                     classes="dialog-note")
 
+    @staticmethod
+    def _env_info(e: dict, amount: Optional[float]) -> Text:
+        p = palette()
+        t = Text(f"zostało {money(e['remaining'], '')}", style=p.muted)
+        if e["rollover"]:
+            rest = e["remaining"] - max(0.0, amount or 0.0)
+            t.append(f" · na kolejny miesiąc przejdzie {money(max(0.0, rest), '')}",
+                     style=p.negative if rest < -0.004 else p.accent)
+        return t
+
     def on_mount(self) -> None:
         super().on_mount()
         self._update_total()
+        if self.focus_envelope is not None and self.query(f"#f-e-{self.focus_envelope}"):
+            target = self.query_one(f"#f-e-{self.focus_envelope}", Input)
+            self.call_after_refresh(target.focus)
 
     def on_input_changed(self, event: Input.Changed) -> None:
         self._update_total()
+        widget_id = event.input.id or ""
+        if widget_id.startswith("f-e-"):
+            e = next((x for x in self.envelopes if f"f-e-{x['id']}" == widget_id), None)
+            if e and e["rollover"]:
+                self.query_one(f"#f-ei-{e['id']}", Label).update(self._env_info(e, parse_amount(event.value or "0")))
 
     def _amounts(self) -> tuple:
         free = parse_amount(self.value("f-free") or "0")
@@ -909,6 +965,7 @@ class EnvelopeAdjustDialog(FormDialog):
         self.month = get_active_month_str()
         self.category_id = int(category_id)
         self.env = next(e for e in env_api.get_envelope_overview(self.month) if e["id"] == self.category_id)
+        self.clearable = env_api.clearable_adjustment(self.category_id, self.month)
         self.mode = mode
         super().__init__(f"KOREKTA KOPERTY: {self.env['name']} ({self.month})")
         self.SAVE_LABEL = "ZATWIERDŹ"
@@ -975,7 +1032,7 @@ class EnvelopeAdjustDialog(FormDialog):
         """O ile zmieni się „zostało” wybranej koperty (None = błędna kwota)."""
         mode = self.value("f-mode")
         if mode == "clear":
-            return -self.env["adjustment"]
+            return -self.clearable  # odłożeń na oszczędności nie cofamy (cofa je usunięcie przelewu)
         value = parse_amount(self.value("f-amount") or "")
         if value is None:
             return None
@@ -1003,7 +1060,8 @@ class EnvelopeAdjustDialog(FormDialog):
         if mode == "clear":
             removed = env_api.clear_envelope_adjustments(self.category_id, self.month)
             if not removed:
-                raise FormError("W tym miesiącu nie ma korekt tej koperty.")
+                raise FormError("Brak korekt do cofnięcia. Odłożenie na oszczędności cofniesz, usuwając jego "
+                                "przelew (Transakcje).")
             return {"message": f"Cofnięto korekty koperty {name} ({removed})."}
         note = self.value("f-note") if mode != "move" else ""
         if mode == "set":

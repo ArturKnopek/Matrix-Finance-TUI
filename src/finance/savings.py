@@ -23,6 +23,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from src.finance.accounts import _transfer, account_info
 from src.finance.goals import move_goal_funds
+from src.finance.ledger import new_group_id
 from src.finance.storage import now_iso, open_user_db
 
 BUDGET_GROUP = "Codzienne"
@@ -36,6 +37,18 @@ def _account_groups(conn: sqlite3.Connection) -> Dict[str, str]:
 
 def is_budget_account(conn: sqlite3.Connection, name: str) -> bool:
     return _account_groups(conn).get(name) == BUDGET_GROUP
+
+
+def account_groups() -> Dict[str, str]:
+    """Nazwa konta -> grupa („Codzienne”, „Oszczędności”, …)."""
+    with open_user_db() as conn:
+        return _account_groups(conn)
+
+
+def is_saving_transfer(source: str, target: str) -> bool:
+    """Przelew z konta codziennego na oszczędności/inwestycje — liczy się jako odłożone."""
+    groups = account_groups()
+    return groups.get(source) == BUDGET_GROUP and groups.get(target) not in (None, *NOT_SAVINGS)
 
 
 def saved_by_month(conn: sqlite3.Connection, start_ym: str, end_ym: str) -> Dict[str, float]:
@@ -113,24 +126,34 @@ def save_leftovers(ym: str, source: str, target: str, free_amount: float = 0.0,
         raise ValueError("Podaj kwotę do odłożenia.")
     day = day or date.today().isoformat()
     note = note or f"{NOTE} ({ym[5:7]}.{ym[:4]})"
+    group = new_group_id("sav")
+    if envelope_amounts:
+        from src.finance.envelopes import get_envelope_overview
+
+        state = {e["id"]: e for e in get_envelope_overview(ym)}
+        for c_id, amount in envelope_amounts.items():
+            if c_id not in state:
+                raise ValueError("Nie ma takiej koperty.")
+            if amount > state[c_id]["remaining"] + 0.004:
+                raise ValueError(f"W kopercie {state[c_id]['name']} zostało tylko "
+                                 f"{max(0.0, state[c_id]['remaining']):.2f} zł.")
     with open_user_db(write=True) as conn:
         if not is_budget_account(conn, source):
             raise ValueError("Odkładać można z konta codziennego (konto osobiste, gotówka, portfel).")
         for c_id, amount in envelope_amounts.items():
-            if not conn.execute("SELECT 1 FROM categories WHERE id = ?", (c_id,)).fetchone():
-                raise ValueError("Nie ma takiej koperty.")
-            conn.execute("INSERT INTO envelope_adjustments (category_id, ym, amount, note, created_at) "
-                         "VALUES (?, ?, ?, ?, ?)", (c_id, ym, -amount, NOTE, now_iso()))
+            conn.execute("INSERT INTO envelope_adjustments (category_id, ym, amount, note, created_at, link_group) "
+                         "VALUES (?, ?, ?, ?, ?, ?)", (c_id, ym, -amount, NOTE, now_iso(), group))
         first_id = conn.execute("SELECT COALESCE(MAX(id), 0) FROM transactions").fetchone()[0]
         if target.startswith("goal:"):
             move_goal_funds(conn, int(target[5:]), total, source, day, note)
         elif target.startswith("acc:"):
             name = target[4:]
-            group = _account_groups(conn).get(name)
-            if group is None or group in NOT_SAVINGS:
+            kind_group = _account_groups(conn).get(name)
+            if kind_group is None or kind_group in NOT_SAVINGS:
                 raise ValueError("Wybierz konto oszczędnościowe, inwestycyjne albo cel.")
-            _transfer(conn, source, name, total, day, note, group_prefix="sav")
+            _transfer(conn, source, name, total, day, note, group_id=group)
         else:
             raise ValueError("Wybierz, dokąd odłożyć pieniądze.")
-        conn.execute("UPDATE transactions SET budget_ym = ? WHERE id > ?", (ym, first_id))
+        conn.execute("UPDATE transactions SET budget_ym = ?, linked_group_id = COALESCE(linked_group_id, ?) "
+                     "WHERE id > ?", (ym, group, first_id))
     return total

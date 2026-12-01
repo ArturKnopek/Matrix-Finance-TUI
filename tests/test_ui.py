@@ -938,3 +938,50 @@ def test_save_leftovers_dialog(user_db):
     s = envelopes.get_budget_summary("2025-01")
     assert s["saved"] == 2800 and abs(s["unallocated"]) < 0.01
     assert accounts.get_account_balance("Oszczędnościowe") == 2800
+
+
+def test_transfer_to_savings_from_flexible_envelope(user_db):
+    """Ctrl+T Karta → Oszczędnościowe: pole „Z koperty” — część z koperty elastycznej, reszta przechodzi dalej."""
+    from src.finance import accounts, envelopes
+    from src.finance.storage import set_active_month_str
+    from src.ui.forms import SaveLeftoversDialog, TransferDialog
+
+    db = user_db
+    accounts.add_account("Oszczędnościowe", 0.0, account_kind="savings")
+    envelopes.add_category("Prąd", 100, rollover=True, since="2026-11")
+    prad = next(c["id"] for c in envelopes.get_all_categories_data() if c["name"] == "Prąd")
+
+    async def scenario():
+        app = _app()
+        async with app.run_test(size=(130, 44)) as pilot:
+            await _open_dashboard(app, pilot, db)
+            set_active_month_str("2026-12")
+            app.push_screen(TransferDialog(source="Karta", target="Gotówka"))
+            await pilot.pause(0.3)
+            dlg = app.screen
+            assert not dlg.query_one("#row-envelope").display  # zwykły przelew między kontami codziennymi
+            dlg.query_one("#f-target").value = "Oszczędnościowe"
+            await pilot.pause(0.2)
+            assert dlg.query_one("#row-envelope").display
+            dlg.query_one("#f-envelope").value = str(prad)
+            dlg.query_one("#f-amount").value = "150"
+            dlg.query_one("#f-date").value = "2026-12-20"
+            await pilot.press("ctrl+s")
+            await pilot.pause(0.4)
+            assert _dialog_name(app) == "MainDashboard"
+            # okno „odłóż”: informacja, ile przejdzie na kolejny miesiąc
+            app.push_screen(SaveLeftoversDialog(prad))
+            await pilot.pause(0.3)
+            dlg = app.screen
+            assert dlg.focused is dlg.query_one(f"#f-e-{prad}")
+            dlg.query_one(f"#f-e-{prad}").value = "20"
+            await pilot.pause(0.2)
+            assert "przejdzie 30.00" in str(dlg.query_one(f"#f-ei-{prad}").render())
+            await pilot.press("escape")
+            await pilot.pause(0.2)
+
+    run(scenario())
+    dec = {e["name"]: e for e in envelopes.get_envelope_overview("2026-12")}["Prąd"]
+    assert dec["remaining"] == 50
+    assert {e["name"]: e for e in envelopes.get_envelope_overview("2027-01")}["Prąd"]["carried"] == 50
+    assert accounts.get_account_balance("Oszczędnościowe") == 150

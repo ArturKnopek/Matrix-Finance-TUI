@@ -122,7 +122,8 @@ class EnvelopesView(ViewMixin, Vertical):
     def do_save(self) -> None:
         from src.ui.forms import SaveLeftoversDialog
 
-        self.open_dialog(SaveLeftoversDialog())
+        row = self._selected()
+        self.open_dialog(SaveLeftoversDialog(int(row["id"]) if row else None))
 
     def do_spend(self) -> None:
         from src.ui.forms import TransactionDialog

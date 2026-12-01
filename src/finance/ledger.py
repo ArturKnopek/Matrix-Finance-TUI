@@ -233,6 +233,8 @@ def delete_transaction(t_id: int) -> int:
         for r in rows:
             _revert_row(conn, r)
             conn.execute("DELETE FROM transactions WHERE id = ?", (r["id"],))
+        if group:  # odłożenie na oszczędności: pieniądze wracają też do kopert
+            conn.execute("DELETE FROM envelope_adjustments WHERE link_group = ?", (group,))
         return len(rows)
 
 
