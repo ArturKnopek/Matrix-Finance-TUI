@@ -557,8 +557,10 @@ def ensure_user_schema(conn: sqlite3.Connection, start_card: float = 0.0, start_
     conn.execute("CREATE INDEX IF NOT EXISTS idx_tx_date ON transactions(date)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_tx_group ON transactions(linked_group_id)")
 
-    set_setting_in(conn, "schema_version", USER_SCHEMA_VERSION)
-    set_setting_in(conn, "schema_updated_at", stamp)
+    current = conn.execute("SELECT value FROM settings WHERE key = 'schema_version'").fetchone()
+    if not current or str(current[0]) != str(USER_SCHEMA_VERSION):  # data tylko przy zmianie wersji
+        set_setting_in(conn, "schema_version", USER_SCHEMA_VERSION)
+        set_setting_in(conn, "schema_updated_at", stamp)
 
 
 def _seed_default_categories(conn: sqlite3.Connection) -> None:

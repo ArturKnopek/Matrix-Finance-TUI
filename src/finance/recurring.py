@@ -53,6 +53,8 @@ def _clean_category(category: Any) -> Optional[str]:
 
 def add_recurring(name, amount, r_type, category, account, cycle, start_date, is_reg, piggy_id=None,
                   target_account=None):
+    if r_type not in RECURRING_TYPES:
+        return False, f"Nieznany rodzaj zlecenia: {r_type}"
     try:
         with open_user_db(write=True) as conn:
             cur = conn.execute(
@@ -278,6 +280,9 @@ def _post_occurrence(conn: sqlite3.Connection, row: sqlite3.Row, due: date) -> N
         target = row["target_account"]
         if target:
             _transfer(conn, account, target, amount, day, note, check_funds=False, group_prefix="rec")
+        return
+    if r_type not in ("Wydatek", "Dochód"):  # nieznany rodzaj — nie księgujemy „połowy” operacji
+        log.warning("Zlecenie %s pominięte: nieznany rodzaj %s", row["name"], r_type)
         return
     category = normalize_category(conn, row["category"])
     post_entry(conn, day, r_type, category, account, row["name"], amount, note)

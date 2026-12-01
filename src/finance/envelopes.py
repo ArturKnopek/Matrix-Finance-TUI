@@ -18,7 +18,9 @@ Budżet może być różny w różnych miesiącach (tabela category_budgets):
 Budżet miesiąca m = „tylko w m” › ostatnie „od” ≤ m › domyślny. Przenoszenie reszt w kopertach
 elastycznych też liczy się z budżetem obowiązującym w danym miesiącu.
 
-„Do rozdysponowania” = przychody − budżety − korekty − odłożone na oszczędności (zob. savings.py).
+„Do rozdysponowania” = przychody − zwroty w kopertach − budżety − korekty − odłożone na oszczędności
+(zob. savings.py). Zwrot (dochód w kopercie wydatków) zmniejsza wydatki tej koperty, więc nie jest drugi raz
+wolnymi środkami.
 
 Podsumowanie miesiąca: „plan” = suma dostępnych kwot kopert (budżety + przeniesione + korekty),
 „zostało z planu” = plan − wydatki we wszystkich kopertach (przekroczenia zmniejszają tę kwotę).
@@ -426,14 +428,30 @@ def get_envelope_overview(month: str) -> List[Dict[str, Any]]:
     return out
 
 
+def _refunds_in_envelopes(month: str) -> float:
+    """Zwroty (dochody w kopertach wydatków), które pomniejszyły wydatki kopert w miesiącu."""
+    out, inc = defaultdict(float), defaultdict(float)
+    with open_user_db() as conn:
+        names = {r[0] for r in conn.execute("SELECT name FROM categories").fetchall()}
+        for table in ("transactions", "archive"):
+            for row in conn.execute(
+                    f"SELECT category, SUM(CASE WHEN type = 'Wydatek' THEN amount ELSE 0 END) AS w, "
+                    f"SUM(CASE WHEN type = 'Dochód' THEN amount ELSE 0 END) AS d FROM {table} "
+                    f"WHERE category IS NOT NULL AND substr(date, 1, 7) = ? GROUP BY category", (month,)).fetchall():
+                out[row["category"]] += float(row["w"] or 0.0)
+                inc[row["category"]] += float(row["d"] or 0.0)
+    return round(sum(min(inc[c], out[c]) for c in names if c in out or c in inc), 2)
+
+
 def get_budget_summary(month: str) -> Dict[str, float]:
     """Podsumowanie budżetu kopertowego: przydzielono / dostępne / wydano / do rozdysponowania."""
-    from src.finance.analytics import get_monthly_balance
+    from src.finance.analytics import get_monthly_summary
     from src.finance.savings import saved_in_month
 
     envelopes = get_envelope_overview(month)
-    income, expense = get_monthly_balance(month)
+    income, expense = get_monthly_summary(month)  # z archiwum — archiwizacja nie zmienia budżetu
     saved = saved_in_month(month)
+    refunds = _refunds_in_envelopes(month)
     budgeted = sum(e["budget"] for e in envelopes)
     available = sum(e["available"] for e in envelopes)
     spent_in_envelopes = sum(max(0.0, e["spent"]) for e in envelopes if e["available"] > 0)
@@ -454,6 +472,8 @@ def get_budget_summary(month: str) -> Dict[str, float]:
         "remaining": remaining,
         "saved": saved,  # odłożone w miesiącu (przelewy z kont codziennych na oszczędności i cele, netto)
         # przychody bez przydziału: ani w kopertach, ani odłożone
-        "unallocated": income - budgeted - sum(e["adjustment"] for e in envelopes) - saved,
+        # (zwrot w kopercie wydatków wraca do koperty, więc nie jest drugi raz wolnymi środkami)
+        "refunds": refunds,
+        "unallocated": income - refunds - budgeted - sum(e["adjustment"] for e in envelopes) - saved,
         "over_count": sum(1 for e in envelopes if e["over"]),
     }

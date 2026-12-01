@@ -155,7 +155,7 @@ pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-Testy obejmują silnik (salda, przelewy, lokaty z podatkiem, koperty z przenoszeniem, auto-oszczędzanie, eksport/import), bezpieczeństwo (szyfrowanie, YubiKey z atrapą klucza) oraz interfejs uruchamiany bez terminala w kilku rozmiarach okna.
+Test spójności (`tests/test_consistency.py`) wykonuje setki losowych operacji i po każdej przelicza wszystko od zera z surowych tabel: salda = suma wpisów, cele, majątek, przelewy (zawsze dwie nogi), koperty, plan, odłożone i do rozdysponowania; sprawdza też, że odrzucona operacja nic nie zmienia, a eksport/import, archiwizacja i synchronizacja z telefonem nie zmieniają wartości. Testy obejmują silnik (salda, przelewy, lokaty z podatkiem, koperty z przenoszeniem, auto-oszczędzanie, eksport/import), bezpieczeństwo (szyfrowanie, YubiKey z atrapą klucza) oraz interfejs uruchamiany bez terminala w kilku rozmiarach okna.
 
 ## Migracja ze starej bazy `budget.db`
 

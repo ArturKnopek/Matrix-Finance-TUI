@@ -8,6 +8,8 @@ Pieniądze z przychodu trafiają do kopert (budżety), na oszczędności albo cz
 „Odłożone” = przelewy z kont codziennych (konto osobiste, gotówka, portfel) na konta oszczędnościowe,
 lokaty, inwestycje, konta emerytalne i na cele — minus wypłaty z nich z powrotem na konta codzienne.
 Liczą się też reguły automatycznego odkładania. Zobowiązania (kredyty) nie są oszczędzaniem.
+Dochód wpływający wprost na konto oszczędnościowe (np. odsetki z lokaty) od razu jest odłożony, a wydatek
+opłacony wprost z oszczędności to wypłata z nich — dzięki temu nic nie liczy się dwa razy.
 
 „Odłóż na oszczędności” (Koperty → O) robi wszystko naraz: zabiera resztę z wybranych kopert
 (korekta „Odłożono na oszczędności”), przelewa sumę na konto oszczędnościowe albo cel i zapisuje,
@@ -69,6 +71,14 @@ def saved_by_month(conn: sqlite3.Connection, start_ym: str, end_ym: str) -> Dict
                     out[r["ym"]] += float(r["amount"] or 0.0) * (1 if r["entry_subtype"] == "goal_out" else -1)
             elif r["linked_group_id"]:
                 legs[f"{table}:{r['linked_group_id']}"].append(r)
+        # dochód/wydatek bezpośrednio na koncie oszczędnościowym: pieniądze nie przechodzą przez budżet
+        # (np. odsetki z lokaty zostają odłożone; wydatek opłacony z oszczędności to wypłata z nich)
+        registered = "AND COALESCE(is_registered, 1) = 1 " if table == "transactions" else ""
+        for r in conn.execute(f"SELECT type, amount, account_type, substr(date, 1, 7) AS ym FROM {table} "
+                              f"WHERE type IN ('Dochód', 'Wydatek') {registered}"
+                              f"AND substr(date, 1, 7) BETWEEN ? AND ?", (start_ym, end_ym)).fetchall():
+            if groups.get(r["account_type"]) not in (None, *NOT_SAVINGS):
+                out[r["ym"]] += float(r["amount"] or 0.0) * (1 if r["type"] == "Dochód" else -1)
     for pair in legs.values():
         src = next((r for r in pair if r["entry_subtype"] == "transfer_out"), None)
         dst = next((r for r in pair if r["entry_subtype"] == "transfer_in"), None)

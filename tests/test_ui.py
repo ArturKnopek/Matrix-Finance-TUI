@@ -985,3 +985,59 @@ def test_transfer_to_savings_from_flexible_envelope(user_db):
     assert dec["remaining"] == 50
     assert {e["name"]: e for e in envelopes.get_envelope_overview("2027-01")}["Prąd"]["carried"] == 50
     assert accounts.get_account_balance("Oszczędnościowe") == 150
+
+
+@pytest.mark.parametrize("seed", [11, 12])
+def test_screens_show_engine_values_on_random_data(user_db, seed, caplog):
+    """Losowe dane: każda zakładka i okno otwiera się bez błędu, a kwoty na ekranie = obliczenia silnika."""
+    from test_consistency import MONTHS, Simulation
+
+    from src.finance import envelopes
+    from src.finance.storage import set_active_month_str
+    from src.ui.widgets import KpiTile, money
+
+    db = user_db
+    sim = Simulation(seed)
+    for _ in range(80):
+        sim.step()
+    month = MONTHS[-1]
+
+    async def scenario():
+        app = _app()
+        async with app.run_test(size=(140, 44)) as pilot:
+            await _open_dashboard(app, pilot, db)
+            set_active_month_str(month)
+            app.screen.refresh_all_views()
+            await pilot.pause(0.4)
+            s = envelopes.get_budget_summary(month)
+            tile = app.screen.query_one("#tile-budget", KpiTile)
+            assert money(s["left"]) in str(tile.query_one(".kpi-value").render())
+            await pilot.press("3")
+            await pilot.pause(0.4)
+            stats = str(app.screen.query_one("#env-stats").render())
+            for key in ("planned", "left", "unallocated"):
+                assert money(s[key], "") in stats, (key, stats)
+            if s["saved"]:
+                assert money(s["saved"], "") in stats
+            for key in ("p", "o"):
+                await pilot.press(key)
+                await pilot.pause(0.4)
+                assert _dialog_name(app) in ("MonthPlanDialog", "SaveLeftoversDialog")
+                await pilot.press("escape")
+                await pilot.pause(0.2)
+            await pilot.press("ctrl+t")
+            await pilot.pause(0.3)
+            assert _dialog_name(app) == "TransferDialog"
+            await pilot.press("escape")
+            await pilot.pause(0.2)
+            for view in "123456789":
+                await pilot.press(view)
+                await pilot.pause(0.3)
+                assert _dialog_name(app) == "MainDashboard"
+
+    import logging
+
+    with caplog.at_level(logging.ERROR):
+        run(scenario())
+    errors = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
+    assert not errors, errors  # żadnych połkniętych błędów (np. kafelka pulpitu)
