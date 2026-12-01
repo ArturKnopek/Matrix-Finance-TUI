@@ -18,6 +18,10 @@ from src.views.base import ViewAction, ViewMixin
 
 
 def _usage_cell(item: Any, width: int) -> Text:
+    if item.get("pct") is None and item.get("emptied"):  # był budżet, ale nic nie zostało (np. odłożone)
+        p = palette()
+        label, color = ("ponad plan", p.negative) if item.get("spent_raw") else ("brak środków", p.muted)
+        return Text(label[:width].rjust(width), style=f"italic {color}")
     return meter_text(item.get("pct"), width, "budget")
 
 
@@ -51,17 +55,18 @@ class EnvelopesView(ViewMixin, Vertical):
         ViewAction("adjust", "K", "KOREKTA", "KOREKTA"),
         ViewAction("move", "M", "PRZESUŃ ŚRODKI", "PRZES."),
         ViewAction("plan", "P", "PLAN MIESIĄCA", "PLAN"),
+        ViewAction("save", "O", "ODŁÓŻ NA OSZCZĘDNOŚCI", "ODŁÓŻ"),
     ]
     BINDINGS = [("k", "view_action('adjust')", "Korekta"), ("m", "view_action('move')", "Przesuń"),
-                ("p", "view_action('plan')", "Plan miesiąca")]
+                ("p", "view_action('plan')", "Plan miesiąca"), ("o", "view_action('save')", "Odłóż")]
 
     def compose(self) -> ComposeResult:
         with Horizontal(id="env-header", classes="view-header"):
             yield Label("", id="env-title", classes="view-header-title")
             yield Label("", id="env-stats", classes="view-header-stats")
         yield SmartTable(self.COLUMNS, id="env-table", empty_text="brak kopert — ^N dodaje nową")
-        yield Label("P — plan miesiąca (budżety tylko na ten miesiąc) · * budżet tylko w tym miesiącu · "
-                    "» zmiana od tego miesiąca · ↻ elastyczna (reszta przechodzi dalej) · K — korekta · "
+        yield Label("P — plan miesiąca · O — odłóż wolne środki i reszty na oszczędności · * budżet tylko w tym "
+                    "miesiącu · » zmiana od tego miesiąca · ↻ elastyczna (reszta przechodzi dalej) · K — korekta · "
                     "M — przesuń", classes="view-hint")
 
     def on_show(self) -> None:
@@ -114,6 +119,11 @@ class EnvelopesView(ViewMixin, Vertical):
 
         self.open_dialog(MonthPlanDialog())
 
+    def do_save(self) -> None:
+        from src.ui.forms import SaveLeftoversDialog
+
+        self.open_dialog(SaveLeftoversDialog())
+
     def do_spend(self) -> None:
         from src.ui.forms import TransactionDialog
 
@@ -138,6 +148,8 @@ class EnvelopesView(ViewMixin, Vertical):
                 "remaining": Text(money(e["remaining"], ""), style=remaining_style),
                 "clean_remaining": money(e["remaining"], ""),
                 "pct": e["pct"],
+                "emptied": e["available"] <= 0 and bool(e["budget"] or e["carried"] or e["adjustment"]),
+                "spent_raw": e["spent"] > 0,
             })
         self.query_one("#env-table", SmartTable).set_data(rows)
         self.query_one("#env-title", Label).update(f"BUDŻET {month}")
@@ -148,6 +160,9 @@ class EnvelopesView(ViewMixin, Vertical):
         stats.append(money(summary["planned"], ""), style=f"bold {p.text}")
         stats.append("  zostało z planu ", style=p.muted)
         stats.append(money(summary["left"], ""), style=f"bold {p.positive if summary['left'] >= 0 else p.negative}")
+        if summary["saved"]:
+            stats.append("  odłożono ", style=p.muted)
+            stats.append(money(summary["saved"], ""), style=f"bold {p.accent}")
         stats.append("  do rozdysponowania ", style=p.muted)
         stats.append(money(summary["unallocated"], ""),
                      style=f"bold {p.positive if summary['unallocated'] >= 0 else p.negative}")

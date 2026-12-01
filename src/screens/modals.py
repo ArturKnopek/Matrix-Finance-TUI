@@ -66,6 +66,7 @@ HELP_SECTIONS = [
         ("K", "korekta: saldo konta · stan koperty · stan celu"),
         ("M", "Koperty: przesuń środki do innej koperty"),
         ("P", "Koperty: plan miesiąca — budżety kopert tylko w tym miesiącu albo na stałe"),
+        ("O", "Koperty: odłóż wolne środki i reszty z kopert na oszczędności (konto lub cel)"),
         ("W / A / O", "Konta: wycena lub odsetki / auto-oszczędzanie / wpłata zewnętrzna"),
         ("Kredyt / raty", "Konta → ^N → Zobowiązania: raty księgują się same; + nadpłata, K ile zostało"),
         ("Własne konto", "Konta → ^N → Rodzaj „Własny rodzaj”: nazwa, grupa i właściwości do wyboru"),

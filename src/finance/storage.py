@@ -543,6 +543,8 @@ def ensure_user_schema(conn: sqlite3.Connection, start_card: float = 0.0, start_
         ensure_column(conn, table, "entry_subtype", "TEXT NOT NULL DEFAULT 'regular'")
         ensure_column(conn, table, "linked_group_id", "TEXT")
         ensure_column(conn, table, "goal_id", "INTEGER")
+        # wersja 5: miesiąc budżetu (np. odłożenie reszty ze stycznia zrobione 2 lutego liczy się do stycznia)
+        ensure_column(conn, table, "budget_ym", "TEXT")
 
     # --- CYKLICZNE ---
     ensure_column(conn, "recurring_payments", "entry_subtype", "TEXT NOT NULL DEFAULT 'regular'")

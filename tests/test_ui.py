@@ -894,3 +894,47 @@ def test_month_plan_dialog_and_envelope_scope(user_db):
     by_month = {m: {e["name"]: e for e in envelopes.get_envelope_overview(m)}["Miasto"]["budget"]
                 for m in ("2026-12", "2027-01", "2027-02")}
     assert by_month == {"2026-12": 50, "2027-01": 60, "2027-02": 60}
+
+
+def test_save_leftovers_dialog(user_db):
+    """Koperty → O: po zakończonym miesiącu podpowiada wolne środki i reszty ze zwykłych kopert."""
+    from src.finance import accounts, envelopes, ledger
+    from src.finance.storage import open_user_db, set_active_month_str
+
+    db = user_db
+    accounts.add_account("Oszczędnościowe", 0.0, account_kind="savings")
+    with open_user_db(write=True) as conn:
+        conn.execute("UPDATE categories SET limit_amount = 0")
+        conn.execute("UPDATE categories SET limit_amount = 500 WHERE name = 'Jedzenie'")
+    ledger.add_transaction("2025-01-02", "Dochód", "Wynagrodzenie", "Karta", "Pensja", 3000, "", True)
+    ledger.add_transaction("2025-01-05", "Wydatek", "Jedzenie", "Karta", "Lidl", 200, "", True)
+    food = next(c["id"] for c in envelopes.get_all_categories_data() if c["name"] == "Jedzenie")
+
+    async def scenario():
+        app = _app()
+        async with app.run_test(size=(130, 44)) as pilot:
+            await _open_dashboard(app, pilot, db)
+            set_active_month_str("2025-01")
+            await pilot.press("3")
+            await pilot.pause(0.3)
+            await pilot.press("o")
+            await pilot.pause(0.4)
+            assert _dialog_name(app) == "SaveLeftoversDialog"
+            dlg = app.screen
+            assert dlg.query_one("#f-free").value == "2500.00"
+            assert dlg.query_one(f"#f-e-{food}").value == "300.00"
+            assert dlg.query_one("#f-target").value == "acc:Oszczędnościowe"
+            assert "2 800.00" in str(dlg.query_one("#f-total").render())
+            dlg.query_one(f"#f-e-{food}").value = "999"
+            await pilot.press("ctrl+s")
+            await pilot.pause(0.3)
+            assert _dialog_name(app) == "SaveLeftoversDialog"  # więcej niż zostało w kopercie
+            dlg.query_one(f"#f-e-{food}").value = "300"
+            await pilot.press("ctrl+s")
+            await pilot.pause(0.4)
+            assert _dialog_name(app) == "MainDashboard"
+
+    run(scenario())
+    s = envelopes.get_budget_summary("2025-01")
+    assert s["saved"] == 2800 and abs(s["unallocated"]) < 0.01
+    assert accounts.get_account_balance("Oszczędnościowe") == 2800

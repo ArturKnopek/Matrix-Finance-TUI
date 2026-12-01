@@ -804,6 +804,95 @@ class MonthPlanDialog(FormDialog):
         return {"message": f"Zapisano plan {month_in(self.month)}: zmienione koperty: {changed}."}
 
 
+class SaveLeftoversDialog(FormDialog):
+    """Odłóż na oszczędności: wolne środki i reszty z kopert -> konto oszczędnościowe / cel (za oglądany miesiąc)."""
+
+    WIDE = True
+    SAVE_LABEL = "ODŁÓŻ"
+
+    def __init__(self) -> None:
+        from src.finance import savings
+
+        self.month = get_active_month_str()
+        self.finished = self.month < date.today().strftime("%Y-%m")
+        self.summary = env_api.get_budget_summary(self.month)
+        self.envelopes = [e for e in env_api.get_envelope_overview(self.month) if e["remaining"] > 0.004]
+        self.sources = savings.saving_sources()
+        self.targets = savings.saving_targets()
+        super().__init__(f"ODŁÓŻ NA OSZCZĘDNOŚCI — {self.month[5:7]}.{self.month[:4]}")
+
+    def compose_body(self) -> Iterable[Widget]:
+        if not self.targets:
+            yield Label("Nie masz jeszcze konta oszczędnościowego ani celu. Załóż konto (Konta → ^N → "
+                        "Oszczędności · Konto oszczędnościowe) albo cel (Cele → ^N).", classes="dialog-note")
+        yield form_row("Z konta:", Select(self.sources, value=self.sources[0][1] if self.sources else Select.BLANK,
+                                          allow_blank=not self.sources, prompt="Brak konta codziennego",
+                                          id="f-source", classes="row-select"))
+        yield form_row("Odłóż na:", Select(self.targets, value=self.targets[0][1] if self.targets else Select.BLANK,
+                                           allow_blank=not self.targets, prompt="Brak konta oszczędnościowego",
+                                           id="f-target", classes="row-select"))
+        free = max(0.0, round(self.summary["unallocated"], 2))
+        yield form_row("Wolne środki:", amount_input("f-free", "0", f"{free:.2f}" if free else ""),
+                       info_line("f-free-info", Text(f"do rozdysponowania {money(self.summary['unallocated'], '')}",
+                                                     style=palette().muted)), classes="plan-row")
+        if self.envelopes:
+            yield Label("Reszty z kopert (ile odłożyć z każdej):", classes="dialog-note")
+        for e in self.envelopes:
+            prefill = e["remaining"] if self.finished and not e["rollover"] else 0.0
+            yield form_row(("↻ " if e["rollover"] else "") + e["name"][:22] + ":",
+                           amount_input(f"f-e-{e['id']}", "0", f"{prefill:.2f}" if prefill else ""),
+                           info_line(f"f-ei-{e['id']}", Text(f"zostało {money(e['remaining'], '')}",
+                                                             style=palette().muted)), classes="plan-row")
+        yield form_row("Razem odłożę:", info_line("f-total", ""))
+        when = ("Miesiąc się skończył — podpowiadam resztę ze zwykłych kopert (elastyczne ↻ zbierają dalej)."
+                if self.finished else "Miesiąc trwa — reszty z kopert są jeszcze do wydania, wpisz je tylko, "
+                "jeśli chcesz odłożyć wcześniej.")
+        yield Label(f"{when} Pieniądze przejdą przelewem na wybrane konto lub cel; z kopert zniknie odłożona "
+                    "kwota, a „do rozdysponowania” zmaleje — wszystko się zgadza. Odłożenie liczy się do "
+                    f"budżetu {self.month[5:7]}.{self.month[:4]}, nawet jeśli robisz je później.",
+                    classes="dialog-note")
+
+    def on_mount(self) -> None:
+        super().on_mount()
+        self._update_total()
+
+    def on_input_changed(self, event: Input.Changed) -> None:
+        self._update_total()
+
+    def _amounts(self) -> tuple:
+        free = parse_amount(self.value("f-free") or "0")
+        per_env = {e["id"]: parse_amount(self.value(f"f-e-{e['id']}") or "0") for e in self.envelopes}
+        return free, per_env
+
+    def _update_total(self) -> None:
+        free, per_env = self._amounts()
+        values = [free or 0.0] + [v or 0.0 for v in per_env.values()]
+        p = palette()
+        self.query_one("#f-total", Label).update(Text(money(sum(v for v in values if v > 0)),
+                                                      style=f"bold {p.positive}"))
+
+    def submit_form(self) -> Any:
+        from src.finance import savings
+
+        source, target = self.value("f-source"), self.value("f-target")
+        if not target:
+            raise FormError("Najpierw załóż konto oszczędnościowe albo cel.")
+        if not source:
+            raise FormError("Brak konta codziennego, z którego można odłożyć.", "f-source")
+        free, per_env = self._amounts()
+        if free is None or free < 0:
+            raise FormError("Niepoprawna kwota wolnych środków.", "f-free")
+        for e in self.envelopes:
+            value = per_env[e["id"]]
+            if value is None or value < 0:
+                raise FormError(f"Niepoprawna kwota dla koperty {e['name']}.", f"f-e-{e['id']}")
+            if value > e["remaining"] + 0.004:
+                raise FormError(f"W kopercie {e['name']} zostało tylko {money(e['remaining'])}.", f"f-e-{e['id']}")
+        total = savings.save_leftovers(self.month, source, target, free, per_env)
+        label = next((lbl for lbl, v in self.targets if v == target), target).split("  (")[0]
+        return {"message": f"Odłożono {money(total)} na: {label}."}
+
+
 ENVELOPE_ADJUST_MODES = [
     ("Ustaw kwotę „zostało”", "set"),
     ("Dołóż do koperty (+)", "add"),

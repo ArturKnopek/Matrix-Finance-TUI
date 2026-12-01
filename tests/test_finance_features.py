@@ -417,3 +417,74 @@ def test_month_budgets_survive_export_and_delete(user_db, tmp_path):
 
     with open_user_db() as conn:
         assert conn.execute("SELECT COUNT(*) FROM category_budgets").fetchone()[0] == 0
+
+
+def _savings_setup():
+    from src.finance import accounts as acc
+
+    acc.add_account("Oszczędnościowe", 0.0, account_kind="savings")
+    ledger.add_transaction("2027-01-02", "Dochód", "Wynagrodzenie", "Karta", "Pensja", 6000, "", True)
+    with storage_write() as conn:
+        conn.execute("UPDATE categories SET limit_amount = 0")
+        conn.execute("UPDATE categories SET limit_amount = 1000 WHERE name = 'Jedzenie'")
+        conn.execute("UPDATE categories SET limit_amount = 400 WHERE name = 'Transport'")
+    ledger.add_transaction("2027-01-10", "Wydatek", "Jedzenie", "Karta", "Lidl", 700, "", True)
+    return acc
+
+
+def test_saving_leftovers_keeps_envelopes_consistent(user_db):
+    """Koniec stycznia: wolne 4600 + reszta z Jedzenia 300 -> konto oszczędnościowe; wszystko się zgadza."""
+    from src.finance import savings
+
+    acc = _savings_setup()
+    s = envelopes.get_budget_summary("2027-01")
+    assert s["unallocated"] == 6000 - 1400 and s["saved"] == 0
+    assert any(t.text.startswith("Do rozdysponowania 4 600.00") for t in analytics.get_insights("2027-01"))
+    food = _env("2027-01", "Jedzenie")
+    total = savings.save_leftovers("2027-01", "Karta", "acc:Oszczędnościowe", 4600, {food["id"]: 300},
+                                   day="2027-02-02")
+    assert total == 4900
+    assert acc.get_account_balance("Oszczędnościowe") == 4900
+    assert acc.get_account_balance("Karta") == 1000 + 6000 - 700 - 4900
+    s = envelopes.get_budget_summary("2027-01")
+    assert s["saved"] == 4900 and abs(s["unallocated"]) < 0.01  # odłożenie liczy się do stycznia
+    assert _env("2027-01", "Jedzenie")["remaining"] == 0
+    assert envelopes.get_budget_summary("2027-02")["saved"] == 0
+    assert not any(t.text.startswith("Do rozdysponowania") for t in analytics.get_insights("2027-01"))
+    # wypłata z oszczędności na konto codzienne zmniejsza odłożone
+    acc.transfer_between_accounts("Oszczędnościowe", "Karta", 400, day="2027-01-20")
+    assert envelopes.get_budget_summary("2027-01")["saved"] == 4500
+    # przelew między kontami codziennymi nie jest oszczędzaniem
+    acc.transfer_between_accounts("Karta", "Gotówka", 100, day="2027-01-21")
+    assert envelopes.get_budget_summary("2027-01")["saved"] == 4500
+
+
+def test_saving_to_goal_and_flexible_envelope(user_db):
+    from src.finance import savings
+
+    _savings_setup()
+    envelopes.add_category("Prąd", 100, rollover=True, since="2027-01")
+    goals.add_piggy_bank("Wakacje", 5000, "Karta")
+    goal_id = goals.get_all_piggy_banks()[0]["id"]
+    prad = _env("2027-01", "Prąd")
+    savings.save_leftovers("2027-01", "Karta", f"goal:{goal_id}", 0, {prad["id"]: 60}, day="2027-01-31")
+    assert float(goals.get_piggy_bank_by_id(goal_id)["current_amount"]) == 60
+    assert _env("2027-02", "Prąd")["carried"] == 40  # elastyczna: przechodzi tylko to, czego nie odłożono
+    assert envelopes.get_budget_summary("2027-01")["saved"] == 60
+    targets = dict((v, k) for k, v in savings.saving_targets())
+    assert "acc:Oszczędnościowe" in targets and f"goal:{goal_id}" in targets and "acc:Karta" not in targets
+    with pytest.raises(ValueError):
+        savings.save_leftovers("2027-01", "Oszczędnościowe", f"goal:{goal_id}", 10)  # nie z konta codziennego
+    with pytest.raises(ValueError):
+        savings.save_leftovers("2027-01", "Karta", "acc:Gotówka", 10)  # Gotówka to nie oszczędności
+    with pytest.raises(ValueError):
+        savings.save_leftovers("2027-01", "Karta", "acc:Oszczędnościowe", 0)
+
+
+def test_autosave_counts_as_saved(user_db):
+    from src.finance import accounts as acc
+
+    acc.add_account("Oszczędnościowe", 0.0, account_kind="savings")
+    autosave.save_autosave_rule("Karta", "income_percent", 10, "account", "Oszczędnościowe")
+    ledger.add_transaction("2027-01-02", "Dochód", "Wynagrodzenie", "Karta", "Pensja", 5000, "", True)
+    assert envelopes.get_budget_summary("2027-01")["saved"] == 500

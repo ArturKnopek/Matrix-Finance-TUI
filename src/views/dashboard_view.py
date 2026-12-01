@@ -121,7 +121,9 @@ class DashboardView(WidthClassesMixin, ViewMixin, VerticalScroll):
         rate = savings_rate(b["income"], b["expense"])
         self.query_one("#tile-savings", KpiTile).set(
             "—" if rate is None else f"{rate:.0f}%",
-            f"6 mies.: {money(sum(t['saved'] for t in trend), '')}",
+            (f"odłożono {money(b['saved'], '')}" + (f" · wolne {money(b['unallocated'], '')}"
+                                                    if abs(b["unallocated"]) >= 0.01 else ""))
+            if b["saved"] else f"wolne {money(b['unallocated'], '')} — odłóż: Koperty → O",
             "" if rate is None else "pos" if rate >= 20 else "warn" if rate >= 0 else "neg",
             series=[max(0.0, t["saved"]) for t in trend])
 

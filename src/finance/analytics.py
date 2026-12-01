@@ -71,9 +71,10 @@ def archive_month(year_month: str) -> int:
     with open_user_db(write=True) as conn:
         cur = conn.execute(
             "INSERT OR REPLACE INTO archive (id, date, type, category, account_type, shop, amount, description, "
-            "archived_at, entry_subtype, linked_group_id, goal_id) "
+            "archived_at, entry_subtype, linked_group_id, goal_id, budget_ym) "
             "SELECT id, date, type, category, account_type, shop, amount, description, date('now'), "
-            "entry_subtype, linked_group_id, goal_id FROM transactions WHERE date LIKE ?", (f"{year_month}%",))
+            "entry_subtype, linked_group_id, goal_id, budget_ym FROM transactions WHERE date LIKE ?",
+            (f"{year_month}%",))
         count = max(0, cur.rowcount)
         if count:
             conn.execute("DELETE FROM transactions WHERE date LIKE ?", (f"{year_month}%",))
@@ -174,6 +175,16 @@ def get_insights(month: Optional[str] = None) -> List[Insight]:
         if idle > 3 * avg_expense and not has_rate:
             tips.append(Insight("info", "Dużo środków na nieoprocentowanych kontach — rozważ konto "
                                         "oszczędnościowe lub lokatę."))
+
+    from src.finance.envelopes import get_budget_summary
+
+    budget = get_budget_summary(month)
+    if budget["income"] > 0 and budget["unallocated"] >= 50:
+        tips.append(Insight("info", f"Do rozdysponowania {budget['unallocated']:,.2f} zł — przydziel do kopert "
+                                    f"(P) albo odłóż na oszczędności (O w Kopertach).".replace(",", " ")))
+    elif budget["income"] > 0 and budget["unallocated"] < -0.5:
+        tips.append(Insight("warn", f"Rozdysponowano o {-budget['unallocated']:,.2f} zł więcej, niż wpłynęło "
+                                    f"(budżety + odłożone > przychody).".replace(",", " ")))
 
     over = [e["name"] for e in get_envelope_overview(month) if e["over"]]
     if over:

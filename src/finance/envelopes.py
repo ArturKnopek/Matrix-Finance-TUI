@@ -18,6 +18,8 @@ Budżet może być różny w różnych miesiącach (tabela category_budgets):
 Budżet miesiąca m = „tylko w m” › ostatnie „od” ≤ m › domyślny. Przenoszenie reszt w kopertach
 elastycznych też liczy się z budżetem obowiązującym w danym miesiącu.
 
+„Do rozdysponowania” = przychody − budżety − korekty − odłożone na oszczędności (zob. savings.py).
+
 Podsumowanie miesiąca: „plan” = suma dostępnych kwot kopert (budżety + przeniesione + korekty),
 „zostało z planu” = plan − wydatki we wszystkich kopertach (przekroczenia zmniejszają tę kwotę).
 
@@ -420,9 +422,11 @@ def get_envelope_overview(month: str) -> List[Dict[str, Any]]:
 def get_budget_summary(month: str) -> Dict[str, float]:
     """Podsumowanie budżetu kopertowego: przydzielono / dostępne / wydano / do rozdysponowania."""
     from src.finance.analytics import get_monthly_balance
+    from src.finance.savings import saved_in_month
 
     envelopes = get_envelope_overview(month)
     income, expense = get_monthly_balance(month)
+    saved = saved_in_month(month)
     budgeted = sum(e["budget"] for e in envelopes)
     available = sum(e["available"] for e in envelopes)
     spent_in_envelopes = sum(max(0.0, e["spent"]) for e in envelopes if e["available"] > 0)
@@ -441,6 +445,8 @@ def get_budget_summary(month: str) -> Dict[str, float]:
         "available": available,
         "spent": spent_in_envelopes,
         "remaining": remaining,
-        "unallocated": income - budgeted - sum(e["adjustment"] for e in envelopes),
+        "saved": saved,  # odłożone w miesiącu (przelewy z kont codziennych na oszczędności i cele, netto)
+        # przychody bez przydziału: ani w kopertach, ani odłożone
+        "unallocated": income - budgeted - sum(e["adjustment"] for e in envelopes) - saved,
         "over_count": sum(1 for e in envelopes if e["over"]),
     }

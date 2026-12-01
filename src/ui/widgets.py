@@ -74,7 +74,7 @@ def meter_color(pct: float, mode: str) -> str:
     """
     p = palette()
     if mode == "budget":
-        return p.positive if pct < 75 else p.warning if pct < 100 else p.negative
+        return p.positive if pct < 75 else p.warning if pct <= 100.05 else p.negative  # 100% = wykorzystana
     if mode == "goal":
         return p.positive if pct >= 100 else p.accent
     return p.accent_mid
