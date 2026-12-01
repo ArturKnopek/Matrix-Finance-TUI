@@ -335,3 +335,76 @@ def storage_write():
     from src.finance.storage import open_user_db
 
     return open_user_db(write=True)
+
+
+def _env(month, name):
+    return {e["name"]: e for e in envelopes.get_envelope_overview(month)}[name]
+
+
+def test_budget_only_in_one_month(user_db):
+    """Miasto: zwykle 50 zł, w styczniu 100 zł (zaplanowane wyjście) — tylko w styczniu."""
+    envelopes.add_category("Miasto", 50)
+    c_id = next(c["id"] for c in envelopes.get_all_categories_data() if c["name"] == "Miasto")
+    ok, _ = envelopes.update_category(c_id, "Miasto", 100, budget_scope="only", month="2027-01")
+    assert ok
+    assert _env("2026-12", "Miasto")["budget"] == 50
+    jan = _env("2027-01", "Miasto")
+    assert jan["budget"] == 100 and jan["budget_scope"] == "only" and jan["usual_budget"] == 50
+    assert _env("2027-02", "Miasto")["budget"] == 50
+    assert envelopes.budget_for(c_id, "2027-01") == (100, "only")
+    # powrót do zwykłego budżetu
+    envelopes.clear_month_budget(c_id, "2027-01")
+    assert _env("2027-01", "Miasto")["budget"] == 50
+    # zmiana nazwy bez zmiany kwoty nie tworzy wpisu „tylko w tym miesiącu”
+    envelopes.update_category(c_id, "Wyjścia", 50, budget_scope="only", month="2027-03")
+    assert _env("2027-03", "Wyjścia")["budget_scope"] == "default"
+
+
+def test_budget_from_month_keeps_earlier_months(user_db):
+    envelopes.add_category("Jedzenie2", 800)
+    c_id = next(c["id"] for c in envelopes.get_all_categories_data() if c["name"] == "Jedzenie2")
+    envelopes.set_budget(c_id, "2027-02", 900, "from")
+    assert _env("2027-01", "Jedzenie2")["budget"] == 800  # wcześniej bez zmian
+    feb = _env("2027-02", "Jedzenie2")
+    assert feb["budget"] == 900 and feb["budget_scope"] == "from_here"
+    assert _env("2027-06", "Jedzenie2")["budget"] == 900 and _env("2027-06", "Jedzenie2")["budget_scope"] == "from"
+    # kolejna zmiana „od” wcześniejszego miesiąca zastępuje późniejsze plany
+    envelopes.set_budget(c_id, "2027-04", 1000, "from")
+    envelopes.set_budget(c_id, "2027-03", 950, "from")
+    assert _env("2027-05", "Jedzenie2")["budget"] == 950
+    # „tylko” ma pierwszeństwo przed „od”
+    envelopes.set_budget(c_id, "2027-05", 1200, "only")
+    assert _env("2027-05", "Jedzenie2")["budget"] == 1200 and _env("2027-06", "Jedzenie2")["budget"] == 950
+    # „wszędzie” usuwa plany miesięczne
+    envelopes.update_category(c_id, "Jedzenie2", 700, budget_scope="all", month="2027-05")
+    assert all(_env(m, "Jedzenie2")["budget"] == 700 for m in ("2026-01", "2027-02", "2027-05", "2027-09"))
+    with pytest.raises(ValueError):
+        envelopes.set_budget(c_id, "2027-05", 1, "zly")
+
+
+def test_new_envelope_from_month_and_rollover_uses_month_budget(user_db):
+    """Nowa koperta „od” miesiąca nie zawyża planu wcześniejszych miesięcy; przenoszenie liczy budżet danego m-ca."""
+    envelopes.add_category("Wakacje", 300, rollover=True, since="2027-01", budget_scope="from", month="2027-01")
+    assert _env("2026-12", "Wakacje")["budget"] == 0 and _env("2027-01", "Wakacje")["budget"] == 300
+    c_id = next(c["id"] for c in envelopes.get_all_categories_data() if c["name"] == "Wakacje")
+    envelopes.set_budget(c_id, "2027-02", 500, "only")
+    mar = _env("2027-03", "Wakacje")
+    assert mar["budget"] == 300 and mar["carried"] == 800 and mar["available"] == 1100
+    envelopes.add_category("Prezenty", 200, budget_scope="only", month="2027-12")
+    assert _env("2027-11", "Prezenty")["budget"] == 0 and _env("2027-12", "Prezenty")["budget"] == 200
+
+
+def test_month_budgets_survive_export_and_delete(user_db, tmp_path):
+    envelopes.add_category("Miasto", 50)
+    c_id = next(c["id"] for c in envelopes.get_all_categories_data() if c["name"] == "Miasto")
+    envelopes.set_budget(c_id, "2027-01", 100, "only")
+    path = str(tmp_path / "kopia.json")
+    data_io.export_json(path)
+    envelopes.clear_month_budget(c_id, "2027-01")
+    data_io.import_json(path)
+    assert _env("2027-01", "Miasto")["budget"] == 100
+    envelopes.delete_category(c_id)
+    from src.finance.storage import open_user_db
+
+    with open_user_db() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM category_budgets").fetchone()[0] == 0

@@ -26,7 +26,7 @@ PROJECT_ROOT.mkdir(parents=True, exist_ok=True)
 
 AUTH_DB = str(PROJECT_ROOT / "auth.db")
 DATA_DIR = PROJECT_ROOT / "data"
-USER_SCHEMA_VERSION = 4
+USER_SCHEMA_VERSION = 5
 
 DEFAULT_CATEGORIES: Tuple[str, ...] = (
     "Jedzenie", "Transport", "Rachunki", "Zdrowie", "Rozrywka", "Zakupy", "Wynagrodzenie", "Inne",
@@ -401,6 +401,19 @@ _USER_TABLES_SQL = [
         FOREIGN KEY (category_id) REFERENCES categories (id) ON DELETE CASCADE
     )
     """,
+    # budżety kopert zależne od miesiąca: kind="from" — od tego miesiąca (na stałe), kind="only" — tylko w nim
+    """
+    CREATE TABLE IF NOT EXISTS category_budgets (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        category_id INTEGER NOT NULL,
+        ym          TEXT NOT NULL,
+        kind        TEXT NOT NULL DEFAULT 'only',
+        amount      REAL NOT NULL,
+        created_at  TEXT,
+        UNIQUE (category_id, ym, kind),
+        FOREIGN KEY (category_id) REFERENCES categories (id) ON DELETE CASCADE
+    )
+    """,
     # synchronizacja telefon ↔ PC (nie są częścią eksportu danych)
     """
     CREATE TABLE IF NOT EXISTS sync_applied (
@@ -631,11 +644,12 @@ def sync_active_month() -> None:
 def reset_user_db_hard() -> None:
     with open_user_db(write=True) as conn:
         for table in ("transactions", "accounts", "categories", "piggy_banks", "recurring_payments", "archive",
-                      "autosave_rules", "envelope_adjustments", "sync_applied", "sync_outbox", "settings"):
+                      "autosave_rules", "envelope_adjustments", "category_budgets", "sync_applied", "sync_outbox",
+                      "settings"):
             conn.execute(f"DROP TABLE IF EXISTS {table}")
     init_user_db(get_active_user_db(), 0.0, 0.0)
 
 
 def list_user_tables() -> List[str]:
     return ["settings", "accounts", "categories", "piggy_banks", "transactions", "archive",
-            "recurring_payments", "autosave_rules", "envelope_adjustments"]
+            "recurring_payments", "autosave_rules", "envelope_adjustments", "category_budgets"]

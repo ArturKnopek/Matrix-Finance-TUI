@@ -21,6 +21,16 @@ def _usage_cell(item: Any, width: int) -> Text:
     return meter_text(item.get("pct"), width, "budget")
 
 
+def _budget_cell(e: Any, p: Any) -> Any:
+    """Budżet miesiąca; * — tylko w tym miesiącu (zwykle inny), » — stała zmiana od tego miesiąca."""
+    value = money(e["budget"], "") if e["budget"] else "—"
+    if e.get("budget_scope") == "only":
+        return Text(f"* {value}", style=p.warning)
+    if e.get("budget_scope") == "from_here":
+        return Text(f"» {value}", style=p.accent)
+    return value
+
+
 class EnvelopesView(ViewMixin, Vertical):
     TITLE = "KOPERTY — BUDŻET MIESIĄCA"
     COLUMNS = [
@@ -40,16 +50,19 @@ class EnvelopesView(ViewMixin, Vertical):
         ViewAction("spend", "+", "WYDATEK Z KOPERTY", "WYDATEK"),
         ViewAction("adjust", "K", "KOREKTA", "KOREKTA"),
         ViewAction("move", "M", "PRZESUŃ ŚRODKI", "PRZES."),
+        ViewAction("plan", "P", "PLAN MIESIĄCA", "PLAN"),
     ]
-    BINDINGS = [("k", "view_action('adjust')", "Korekta"), ("m", "view_action('move')", "Przesuń")]
+    BINDINGS = [("k", "view_action('adjust')", "Korekta"), ("m", "view_action('move')", "Przesuń"),
+                ("p", "view_action('plan')", "Plan miesiąca")]
 
     def compose(self) -> ComposeResult:
         with Horizontal(id="env-header", classes="view-header"):
             yield Label("", id="env-title", classes="view-header-title")
             yield Label("", id="env-stats", classes="view-header-stats")
         yield SmartTable(self.COLUMNS, id="env-table", empty_text="brak kopert — ^N dodaje nową")
-        yield Label("↻ = koperta elastyczna (reszta przechodzi na kolejny miesiąc) · K — korekta stanu · "
-                    "M — przesuń środki do innej koperty", classes="view-hint")
+        yield Label("P — plan miesiąca (budżety tylko na ten miesiąc) · * budżet tylko w tym miesiącu · "
+                    "» zmiana od tego miesiąca · ↻ elastyczna (reszta przechodzi dalej) · K — korekta · "
+                    "M — przesuń", classes="view-hint")
 
     def on_show(self) -> None:
         self.call_after_refresh(self.focus_table)
@@ -96,6 +109,11 @@ class EnvelopesView(ViewMixin, Vertical):
     def do_move(self) -> None:
         self._adjust("move")
 
+    def do_plan(self) -> None:
+        from src.ui.forms import MonthPlanDialog
+
+        self.open_dialog(MonthPlanDialog())
+
     def do_spend(self) -> None:
         from src.ui.forms import TransactionDialog
 
@@ -112,7 +130,7 @@ class EnvelopesView(ViewMixin, Vertical):
             rows.append({
                 "id": str(e["id"]),
                 "name": ("↻ " if e["rollover"] else "") + e["name"],
-                "budget": money(e["budget"], "") if e["budget"] else "—",
+                "budget": _budget_cell(e, p),
                 "carried": money(e["carried"], "") if e["carried"] else "—",
                 "adjustment": money(e["adjustment"], "", signed=True) if e["adjustment"] else "—",
                 "available": money(e["available"], "") if e["available"] else "—",

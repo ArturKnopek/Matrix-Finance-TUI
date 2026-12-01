@@ -847,3 +847,50 @@ def test_envelope_dialog_rollover_since_and_budget_tile(user_db):
     assert cat["rollover"] == 1 and cat["rollover_since"] == "2026-11"
     dec = {e["name"]: e for e in envelopes.get_envelope_overview("2026-12")}["Prąd"]
     assert dec["carried"] == 100 and dec["available"] == 200
+
+
+def test_month_plan_dialog_and_envelope_scope(user_db):
+    """Plan miesiąca (P w kopertach): Miasto 100 zł tylko w styczniu; edycja koperty — zmiana na stałe."""
+    from src.finance import envelopes
+    from src.finance.storage import set_active_month_str
+    from src.ui.forms import EnvelopeDialog
+
+    db = user_db
+    envelopes.add_category("Miasto", 50)
+    c_id = next(c["id"] for c in envelopes.get_all_categories_data() if c["name"] == "Miasto")
+
+    async def scenario():
+        app = _app()
+        async with app.run_test(size=(130, 44)) as pilot:
+            await _open_dashboard(app, pilot, db)
+            set_active_month_str("2027-01")
+            await pilot.press("3")
+            await pilot.pause(0.3)
+            await pilot.press("p")
+            await pilot.pause(0.4)
+            assert _dialog_name(app) == "MonthPlanDialog"
+            dlg = app.screen
+            assert dlg.query_one("#f-scope").value == "only"
+            dlg.query_one(f"#f-b-{c_id}").value = "100"
+            await pilot.pause(0.2)
+            assert "z przychodów" in str(dlg.query_one("#f-total").render())
+            await pilot.press("ctrl+s")
+            await pilot.pause(0.4)
+            assert _dialog_name(app) == "MainDashboard"
+            table = app.screen.query_one("#env-table", SmartTable)
+            assert any("* 100" in str(r.get("budget")) for r in table.all_data)
+            # edycja: budżet stycznia wypełniony kwotą tego miesiąca, zakres „tylko”
+            row = envelopes.get_category_by_id(c_id)
+            app.push_screen(EnvelopeDialog(row))
+            await pilot.pause(0.3)
+            dlg = app.screen
+            assert dlg.query_one("#f-budget").value == "100.00" and dlg.query_one("#f-scope").value == "only"
+            dlg.query_one("#f-budget").value = "60"
+            dlg.query_one("#f-scope").value = "from"
+            await pilot.press("ctrl+s")
+            await pilot.pause(0.4)
+
+    run(scenario())
+    by_month = {m: {e["name"]: e for e in envelopes.get_envelope_overview(m)}["Miasto"]["budget"]
+                for m in ("2026-12", "2027-01", "2027-02")}
+    assert by_month == {"2026-12": 50, "2027-01": 60, "2027-02": 60}

@@ -627,24 +627,61 @@ class AccountOperationDialog(FormDialog):
 # Koperta
 # =============================================================================
 
+_MONTHS_IN = ["styczniu", "lutym", "marcu", "kwietniu", "maju", "czerwcu", "lipcu", "sierpniu", "wrześniu",
+              "październiku", "listopadzie", "grudniu"]
+_MONTHS_FROM = ["stycznia", "lutego", "marca", "kwietnia", "maja", "czerwca", "lipca", "sierpnia", "września",
+                "października", "listopada", "grudnia"]
+
+
+def month_in(ym: str) -> str:
+    """„w grudniu 2026” / „we wrześniu 2026”."""
+    y, m = int(ym[:4]), int(ym[5:7])
+    return f"{'we' if m == 9 else 'w'} {_MONTHS_IN[m - 1]} {y}"
+
+
+def month_from(ym: str) -> str:
+    """„od grudnia 2026”."""
+    y, m = int(ym[:4]), int(ym[5:7])
+    return f"od {_MONTHS_FROM[m - 1]} {y}"
+
+
+def budget_scope_options(month: str, with_all: bool = True) -> list:
+    options = [(f"Tylko {month_in(month)}", "only"), (f"Na stałe — {month_from(month)}", "from")]
+    if with_all:
+        options.append(("We wszystkich miesiącach (także wstecz)", "all"))
+    return options
+
+
 class EnvelopeDialog(FormDialog):
+    """Koperta: nazwa, budżet w oglądanym miesiącu (tylko w nim / od niego na stałe / wszędzie), elastyczność."""
+
     def __init__(self, row: Any = None) -> None:
         self.row = dict(row) if row else None
+        self.month = get_active_month_str()
+        self.month_budget, self.month_scope = (env_api.budget_for(int(self.row["id"]), self.month) if self.row
+                                               else (0.0, "default"))
         super().__init__(f"EDYCJA KOPERTY {self.row['ct_code']}" if self.row else "NOWA KOPERTA")
 
     def compose_body(self) -> Iterable[Widget]:
         r = self.row or {}
         yield form_row("Nazwa:", text_input("f-name", "np. Jedzenie", r.get("name") or ""))
-        yield form_row("Budżet / mies.:", amount_input("f-budget", "0 = bez limitu",
-                                                       f"{float(r.get('limit_amount') or 0):.2f}" if r else ""))
-        yield form_row("", Checkbox("Elastyczna — niewydane środki przechodzą na kolejny miesiąc", id="f-rollover",
+        yield form_row(f"Budżet {self.month[5:7]}.{self.month[:4]}:",
+                       amount_input("f-budget", "0 = bez limitu", f"{self.month_budget:.2f}" if r else ""))
+        yield form_row("Zmiana budżetu:", Select(budget_scope_options(self.month), allow_blank=False,
+                                                  value="only" if self.month_scope == "only" else "from",
+                                                  id="f-scope", classes="row-select"))
+        if self.month_scope == "only":
+            yield Label(f"{month_in(self.month).capitalize()} ta koperta ma budżet ustawiony tylko na ten miesiąc.",
+                        classes="dialog-note")
+        yield form_row("", Checkbox("Elastyczna — reszta przechodzi na kolejny miesiąc", id="f-rollover",
                                     value=bool(r.get("rollover"))), classes="checkbox-row")
         since = (r.get("rollover_since") if r.get("rollover") else None) or get_active_month_str()
         yield form_row("Przenoś od miesiąca:", text_input("f-since", "RRRR-MM, np. 2026-11", since),
                        row_id="row-since")
-        yield Label("Przykład: budżet 100 zł (np. prąd płacony co 2 miesiące), w listopadzie nic nie wydano → "
-                    "w grudniu dostępne 200 zł. „Przenoś od” = pierwszy miesiąc, którego reszta przechodzi dalej.",
-                    classes="dialog-note")
+        yield Label("Budżet może być inny w każdym miesiącu: np. Miasto 50 zł, a w miesiącu z zaplanowanym wyjściem "
+                    "100 zł „tylko w tym miesiącu”. „Na stałe” zmienia budżet od tego miesiąca (wcześniejsze bez "
+                    "zmian). Elastyczna: budżet 100 zł (np. prąd płacony co 2 miesiące), w listopadzie nic nie "
+                    "wydano → w grudniu dostępne 200 zł.", classes="dialog-note")
 
     def on_mount(self) -> None:
         super().on_mount()
@@ -667,13 +704,104 @@ class EnvelopeDialog(FormDialog):
             since = env_api.valid_month(self.value("f-since"))
             if not since:
                 raise FormError("Podaj miesiąc w formacie RRRR-MM (np. 2026-11).", "f-since")
+        scope = self.value("f-scope") or "from"
         if self.row:
-            ok, msg = env_api.update_category(int(self.row["id"]), name, budget, rollover, since)
+            ok, msg = env_api.update_category(int(self.row["id"]), name, budget, rollover, since,
+                                              budget_scope=scope, month=self.month)
         else:
-            ok, msg = env_api.add_category(name, budget, rollover, since)
+            ok, msg = env_api.add_category(name, budget, rollover, since, budget_scope=scope, month=self.month)
         if not ok:
             raise FormError(msg, "f-name")
         return {"message": f"Zapisano kopertę {name}."}
+
+
+class MonthPlanDialog(FormDialog):
+    """Plan miesiąca: budżety wszystkich kopert w oglądanym miesiącu w jednym oknie."""
+
+    WIDE = True
+    SAVE_LABEL = "ZAPISZ PLAN"
+
+    def __init__(self) -> None:
+        self.month = get_active_month_str()
+        self.envelopes = env_api.get_envelope_overview(self.month)
+        self.summary = env_api.get_budget_summary(self.month)
+        super().__init__(f"PLAN BUDŻETU — {self.month[5:7]}.{self.month[:4]}")
+
+    def compose_body(self) -> Iterable[Widget]:
+        yield form_row("Zmiany zapisz:", Select(budget_scope_options(self.month, with_all=False), value="only",
+                                                 allow_blank=False, id="f-scope", classes="row-select"))
+        if not self.envelopes:
+            yield Label("Brak kopert — dodaj je klawiszem ^N w zakładce Koperty.", classes="dialog-note")
+        for e in self.envelopes:
+            yield form_row(("↻ " if e["rollover"] else "") + e["name"][:22] + ":",
+                           amount_input(f"f-b-{e['id']}", "0 = brak", f"{e['budget']:.2f}"),
+                           info_line(f"f-i-{e['id']}", self._info(e)), classes="plan-row")
+        yield form_row("Razem budżety:", info_line("f-total", ""))
+        yield form_row("Do rozdysponow.:", info_line("f-free", ""))
+        yield Label("Wpisz, ile chcesz wydać w tym miesiącu w każdej kopercie (np. Miasto 100 zł, bo planujesz "
+                    "wyjście). „Tylko w tym miesiącu” nie zmienia innych miesięcy; „na stałe” obowiązuje od tego "
+                    "miesiąca dalej. Wpisanie zwykłej kwoty usuwa zmianę tylko na ten miesiąc.", classes="dialog-note")
+
+    def _info(self, e: dict) -> Text:
+        p = palette()
+        t = Text()
+        if e["budget_scope"] == "only":
+            t.append(f"tylko w tym m-cu · zwykle {money(e['usual_budget'], '')}", style=p.warning)
+        elif e["budget_scope"] == "from_here":
+            t.append("zmiana od tego m-ca", style=p.accent)
+        if e["carried"]:
+            t.append((" · " if t.plain else "") + f"+ {money(e['carried'], '')} z poprz.", style=p.muted)
+        if e["spent"]:
+            t.append((" · " if t.plain else "") + f"wydano {money(e['spent'], '')}", style=p.muted)
+        return t
+
+    def on_mount(self) -> None:
+        super().on_mount()
+        self._update_total()
+
+    def on_input_changed(self, event: Input.Changed) -> None:
+        if (event.input.id or "").startswith("f-b-"):
+            self._update_total()
+
+    def _values(self) -> dict:
+        out = {}
+        for e in self.envelopes:
+            out[e["id"]] = parse_amount(self.value(f"f-b-{e['id']}") or "0")
+        return out
+
+    def _update_total(self) -> None:
+        p = palette()
+        total = sum(v for v in self._values().values() if v and v > 0)
+        adjusted = sum(e["adjustment"] for e in self.envelopes)
+        free = self.summary["income"] - total - adjusted
+        t = Text()
+        t.append(money(total, ""), style=f"bold {p.text}")
+        t.append(" z przychodów ", style=p.muted)
+        t.append(money(self.summary["income"], ""), style=p.positive)
+        self.query_one("#f-total", Label).update(t)
+        self.query_one("#f-free", Label).update(Text(money(free, ""),
+                                                     style=f"bold {p.positive if free >= 0 else p.negative}"))
+
+    def submit_form(self) -> Any:
+        scope = self.value("f-scope") or "only"
+        values = self._values()
+        for e in self.envelopes:
+            value = values[e["id"]]
+            if value is None or value < 0:
+                raise FormError(f"Niepoprawny budżet koperty {e['name']}.", f"f-b-{e['id']}")
+        changed = 0
+        for e in self.envelopes:
+            value = round(values[e["id"]], 2)
+            if abs(value - e["budget"]) < 0.005:
+                continue
+            changed += 1
+            if scope == "only" and e["budget_scope"] == "only" and abs(value - e["usual_budget"]) < 0.005:
+                env_api.clear_month_budget(int(e["id"]), self.month)  # powrót do zwykłego budżetu
+            else:
+                env_api.set_budget(int(e["id"]), self.month, value, scope)
+        if not changed:
+            return {"message": "Plan bez zmian."}
+        return {"message": f"Zapisano plan {month_in(self.month)}: zmienione koperty: {changed}."}
 
 
 ENVELOPE_ADJUST_MODES = [

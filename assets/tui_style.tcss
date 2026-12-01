@@ -97,6 +97,8 @@ Checkbox.-on > .toggle--button, Checkbox.-on:focus > .toggle--button { color: $m
 .row-value { width: 1fr; height: 1; padding: 0 1; background: $mx-bg; color: $mx-text;
              text-wrap: nowrap; text-overflow: ellipsis; }
 .checkbox-row Checkbox { width: 1fr; }
+.plan-row .row-input { width: 14; }
+.plan-row .row-value { background: $mx-panel; color: $mx-muted; }
 
 /* ==========================================================================
    OKNA DIALOGOWE

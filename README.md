@@ -7,6 +7,7 @@ Matrix Finance to kompleksowe narzędzie do prowadzenia **budżetu domowego poł
 ### Budżet kopertowy
 * **Koperty** — każda kategoria wydatków ma miesięczny budżet. Pulpit i zakładka *Koperty* pokazują: dostępne, wydane, pozostało i wykorzystanie (pasek).
 * **Koperty elastyczne (↻)** — niewydane środki przechodzą na kolejny miesiąc i zwiększają budżet (np. budżet 500 zł, wydano 420 zł → w kolejnym miesiącu dostępne 580 zł). W edycji koperty pole **„Przenoś od miesiąca”** (RRRR-MM) wskazuje pierwszy miesiąc, którego reszta przechodzi dalej — np. prąd 100 zł/mies. płacony co 2 miesiące: „od 2026-11” → w grudniu dostępne 200 zł.
+* **Budżet inny w każdym miesiącu** — w Kopertach klawisz **`P` (plan miesiąca)** pokazuje budżety wszystkich kopert oglądanego miesiąca; zapisujesz je „tylko w tym miesiącu” (np. Miasto 100 zł zamiast zwykłych 50 zł, bo planujesz wyjście) albo „na stałe od tego miesiąca”. To samo w edycji koperty (pole *Zmiana budżetu*; „we wszystkich miesiącach” zmienia też miesiące wcześniejsze). W tabeli: `*` budżet tylko w tym miesiącu, `»` zmiana od tego miesiąca.
 * **Do wydania** (pulpit) — ile zostało z planu na ten miesiąc: plan z kopert (budżety + przeniesione + korekty) minus wydatki; przekroczenie którejś koperty zmniejsza tę kwotę.
 * **Do rozdysponowania** — ile przychodów nie zostało jeszcze przydzielonych do kopert.
 * **Korekty kopert** (`K`) — ręczne ustawienie kwoty „zostało”, dołożenie/odjęcie środków albo cofnięcie korekt miesiąca; **przesuwanie środków między kopertami** (`M`), np. z „Rozrywki” do „Jedzenia”.
@@ -116,6 +117,7 @@ Dane: `~/.matrix_finance/` — zmienna `MATRIX_FINANCE_HOME` zmienia lokalizacj�
 | `W` / `A` / `O` | Konta: wycena lub odsetki / reguła auto-oszczędzania / wpłata zewnętrzna |
 | `K` | korekta: saldo konta (Konta) · stan koperty (Koperty) · stan celu (Cele) |
 | `M` | Koperty: przesuń środki do innej koperty |
+| `P` | Koperty: plan miesiąca (budżety wszystkich kopert w oglądanym miesiącu) |
 | `Ctrl+P` | pauza / wznowienie zlecenia lub reguły |
 | `Ctrl+R` | odśwież, zaksięguj zaległe zlecenia, rozlicz lokaty |
 | `Ctrl+Y` | synchronizuj z telefonem (OneDrive) |

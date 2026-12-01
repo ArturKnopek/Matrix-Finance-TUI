@@ -13,6 +13,8 @@ Pobierz **`MatrixFinance-Setup-<wersja>.exe`** (poniżej, w sekcji *Assets*) i u
 
 Wymagania: Windows 10 lub 11, 64-bit. Instalacja cicha: `MatrixFinance-Setup-<wersja>.exe /S`.
 
+**Nowe w 2.3.3:** budżet koperty może być **inny w każdym miesiącu** — np. Miasto zwykle 50 zł, a w miesiącu z zaplanowanym wyjściem 100 zł. W Kopertach klawisz **P — plan miesiąca**: budżety wszystkich kopert oglądanego miesiąca w jednym oknie (z sumą i kwotą do rozdysponowania), zapis „tylko w tym miesiącu” albo „na stałe od tego miesiąca”. W edycji koperty pole „Zmiana budżetu”: tylko w tym miesiącu / na stałe od tego miesiąca (wcześniejsze miesiące bez zmian) / we wszystkich miesiącach. W tabeli kopert `*` = budżet tylko w tym miesiącu, `»` = zmiana od tego miesiąca. Koperty elastyczne przenoszą resztę liczoną z budżetu obowiązującego w danym miesiącu.
+
 **Nowe w 2.3.2:** koperty elastyczne (↻) — pole **„Przenoś od miesiąca”** w edycji koperty (domyślnie oglądany miesiąc): np. prąd 100 zł/mies. płacony co 2 miesiące — niewydane 100 zł z listopada daje 200 zł w grudniu. **„Do wydania”** na pulpicie = ile zostało z planu (budżety + przeniesione + korekty − wydatki; przekroczenia zmniejszają tę kwotę), pod spodem plan i wydano; w Kopertach nagłówek „plan” i „zostało z planu”.
 
 **Nowe w 2.3.1:** współpraca z aplikacją na Androida 1.5 („zapamiętane pliki” — miejsce w OneDrive wybierane na telefonie raz): stały plik zmian telefonu `telefon-XXXXXX.mfops` zostaje w folderze (telefon nadpisuje go sam; bez zmian — pomijany), a `MatrixFinance.mfsync` jest nadpisywany w miejscu, więc telefon nie traci do niego dostępu.
