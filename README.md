@@ -32,8 +32,8 @@ Matrix Finance to kompleksowe narzędzie do prowadzenia **budżetu domowego poł
 * **Majątek netto** z podziałem na grupy, środki dostępne i ulokowane.
 
 ### Oszczędzanie automatyczne
-* **Auto-oszczędzanie procentowe** — X% każdego wpływu na wybrane konto trafia na konto oszczędnościowe lub do celu.
-* **Zaokrąglenia** — każdy wydatek zaokrąglany w górę do pełnych N zł, różnica odkładana (jak w Revolut).
+* **Auto-oszczędzanie procentowe** — X% każdego wpływu albo **X% każdego wydatku** z wybranego konta trafia na konto oszczędnościowe lub do celu (np. 10% wydatków: zakup za 200 zł → 20 zł na oszczędności).
+* **Dopełnij do kwoty** — każdy wydatek dopełniany w górę do pełnych N zł, różnica odkładana (jak „zaokrąglenia” w Revolut; 23,40 zł przy 10 zł → 6,60 zł). Reguły działają też dla wpisów ze zleceń stałych.
 * **Cele oszczędnościowe** z terminem — aplikacja liczy, ile odkładać miesięcznie, żeby zdążyć. Stan celu można skorygować (`K`) bez ruszania sald kont.
 * **Zlecenia cykliczne**: wydatki, dochody, wpłaty na cel i przelewy (np. co miesiąc na IKE) — dzienne, tygodniowe, miesięczne, kwartalne, roczne. Zaległe terminy księgowane są wszystkie naraz.
 

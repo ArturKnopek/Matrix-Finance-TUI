@@ -13,6 +13,8 @@ Pobierz **`MatrixFinance-Setup-<wersja>.exe`** (poniżej, w sekcji *Assets*) i u
 
 Wymagania: Windows 10 lub 11, 64-bit. Instalacja cicha: `MatrixFinance-Setup-<wersja>.exe /S`.
 
+**Nowe w 2.3.8:** naprawione **zawieszanie się programu przy filtrowaniu transakcji** po kopercie lub koncie. Auto-oszczędzanie: nowy tryb **„% każdego wydatku”** (np. 10% — zakup za 200 zł odkłada 20 zł na konto oszczędnościowe albo cel), zaokrąglanie przemianowane na **„Dopełnij wydatek do pełnej kwoty”** (pole „Dopełnij do (zł)” i przykład w oknie reguły); reguły działają też dla wydatków i wpływów ze zleceń stałych.
+
 **Nowe w 2.3.7:** współpraca z aplikacją na telefon 1.6 — „Odłóż na oszczędności” wykonane na telefonie (także część koperty elastycznej i przelew z polem „Z koperty”) trafia na komputer jako jedna operacja z tymi samymi wpisami; usunięcie takiego przelewu na telefonie oddaje pieniądze kopercie także na komputerze. Wskazówka Doradcy o nierozdysponowanych środkach wskazuje Koperty › Plan miesiąca / Odłóż.
 
 **Poprawki w 2.3.6 (test spójności):** zwrot zapisany jako dochód w kopercie wydatków (np. zwrot w Jedzeniu) wraca do koperty i nie liczy się już drugi raz w „do rozdysponowania”; odsetki z lokaty nie są liczone podwójnie przy jej zakończeniu (wpływ wprost na konto oszczędnościowe jest od razu odłożony, a wydatek opłacony z oszczędności to wypłata z nich); archiwizacja miesiąca nie zmienia już przychodów w budżecie kopert; zlecenie stałe o nieznanym rodzaju nie księguje niepełnej operacji; bez zbędnej nowej migawki dla telefonu po każdym logowaniu. Nowy automatyczny test spójności sprawdza po każdej z tysięcy losowych operacji salda, cele, koperty, plan, odłożone i „do rozdysponowania” oraz eksport/import, archiwizację i synchronizację z telefonem.

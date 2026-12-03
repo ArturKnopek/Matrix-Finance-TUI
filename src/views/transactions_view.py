@@ -134,16 +134,23 @@ class TransactionsView(WidthClassesMixin, ViewMixin, Vertical):
     # ---------------------------------------------------------------- filtry
 
     def load_filters(self) -> None:
-        cat_sel = self.query_one("#trans-cat-select", Select)
+        """Odświeża listy kopert i kont, zachowując wybór. Bez zdarzeń „zmiana filtra” — inaczej
+        odświeżanie wywoływałoby się w kółko (zawieszenie po wybraniu koperty lub konta)."""
         cats = get_unique_categories()
-        current = cat_sel.value
-        cat_sel.set_options([("Wszystkie koperty", ALL)] + [(c, c) for c in cats])
-        cat_sel.value = current if current in cats else ALL
-        acc_sel = self.query_one("#trans-acc-select", Select)
-        accounts = get_account_options(active_only=False)
-        current = acc_sel.value
-        acc_sel.set_options([("Wszystkie konta", ALL)] + list(accounts))
-        acc_sel.value = current if current in {v for _, v in accounts} else ALL
+        self._set_options("#trans-cat-select", [("Wszystkie koperty", ALL)] + [(c, c) for c in cats])
+        self._set_options("#trans-acc-select",
+                          [("Wszystkie konta", ALL)] + list(get_account_options(active_only=False)))
+
+    def _set_options(self, selector: str, options: list) -> None:
+        select = self.query_one(selector, Select)
+        current = select.value
+        values = {v for _, v in options}
+        if getattr(select, "_mf_options", None) == options:
+            return  # bez zmian — nie ruszamy listy
+        with self.prevent(Select.Changed):
+            select.set_options(options)
+            select.value = current if current in values else ALL
+        select._mf_options = options
 
     def on_input_changed(self, event: Input.Changed) -> None:
         if event.input.id != "trans-search":

@@ -1335,8 +1335,8 @@ class AutosaveRuleDialog(FormDialog):
         yield form_row("Tryb:", Select([(label, code) for code, label in autosave_api.MODES.items()],
                                        value=r.get("mode") or "income_percent", id="f-mode", allow_blank=False,
                                        classes="row-select"))
-        yield form_row("Wartość:", amount_input("f-value", "np. 10 (%) albo 5 (zł)",
-                                                f"{float(r['value']):g}" if r else ""))
+        yield form_row("Wartość:", amount_input("f-value", "np. 10 (%) albo 10 (zł)",
+                                                f"{float(r['value']):g}" if r else ""), row_id="row-value")
         yield form_row("Odkładaj do:", Select([("konta", "account"), ("celu", "goal")],
                                               value=r.get("target_kind") or "account", id="f-target-kind",
                                               allow_blank=False, classes="row-select"))
@@ -1367,11 +1367,17 @@ class AutosaveRuleDialog(FormDialog):
         self.toggle_row("row-target-account", kind == "account")
         self.toggle_row("row-target-goal", kind == "goal")
         value = parse_amount(self.value("f-value") or "") or 0.0
-        if self.value("f-mode") == "income_percent":
-            example = f"wpływ 5 000 zł → odłożysz {money(5000 * value / 100)}"
+        mode = self.value("f-mode")
+        if mode == "income_percent":
+            label, example = "Procent (%):", f"wpływ 5 000 zł → odłożysz {money(5000 * value / 100)}"
+        elif mode == "expense_percent":
+            label, example = "Procent (%):", f"wydatek 200 zł → odłożysz {money(200 * value / 100)}"
         else:
-            save = autosave_api.compute_autosave_amount("roundup", value or 1, "Wydatek", 23.40)
-            example = f"wydatek 23,40 zł → odłożysz {money(save)}"
+            step = value or 1
+            save = autosave_api.compute_autosave_amount("roundup", step, "Wydatek", 23.40)
+            label = "Dopełnij do (zł):"
+            example = (f"wydatek 23,40 zł → dopełnienie do {money(23.40 + save, '')} zł → odłożysz {money(save)}")
+        self.query_one("#row-value .row-label", Label).update(label)
         self.query_one("#f-example", Label).update(example)
 
     def submit_form(self) -> Any:

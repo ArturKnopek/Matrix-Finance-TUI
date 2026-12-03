@@ -532,3 +532,28 @@ def test_saving_to_goal_can_be_undone(user_db):
     ledger.delete_transaction(tx["id"])
     assert float(goals.get_piggy_bank_by_id(goal_id)["current_amount"]) == 0
     assert _env("2026-12", "Wakacje")["remaining"] == 300
+
+
+def test_expense_percent_autosave_and_recurring(user_db):
+    """10% każdego wydatku z Karty na konto oszczędnościowe — także ze zleceń stałych; dopełnianie do 10 zł."""
+    from datetime import date
+
+    from src.finance import recurring
+
+    accounts.add_account("Oszczędnościowe", 0.0, account_kind="savings")
+    ok, msg = autosave.save_autosave_rule("Karta", "expense_percent", 10, "account", "Oszczędnościowe")
+    assert ok, msg
+    assert autosave.save_autosave_rule("Karta", "expense_percent", 150, "account", "Oszczędnościowe")[0] is False
+    ledger.add_transaction("2026-11-03", "Wydatek", "Jedzenie", "Karta", "Lidl", 200, "", True)
+    assert accounts.get_account_balance("Oszczędnościowe") == 20
+    ledger.add_transaction("2026-11-04", "Dochód", "Wynagrodzenie", "Karta", "Pensja", 1000, "", True)
+    assert accounts.get_account_balance("Oszczędnościowe") == 20  # dochód nie uruchamia reguły wydatków
+    recurring.add_recurring("Netflix", 50, "Wydatek", "Rozrywka", "Karta", "Miesięcznie", "2026-11-10", 1)
+    recurring.check_and_process_recurring(date(2026, 11, 30))
+    assert accounts.get_account_balance("Oszczędnościowe") == 25  # 10% z 50 zł
+    assert envelopes.get_budget_summary("2026-11")["saved"] == 25
+    rule = autosave.get_autosave_rules()[0]
+    assert autosave.describe_rule(rule) == "Karta: 10% każdego wydatku"
+    assert autosave.compute_autosave_amount("roundup", 10, "Wydatek", 23.40) == 6.60
+    assert autosave.compute_autosave_amount("roundup", 10, "Wydatek", 40) == 0
+    assert autosave.compute_autosave_amount("expense_percent", 10, "Dochód", 100) == 0

@@ -2,9 +2,12 @@
 Auto-oszczędzanie — reguły uruchamiane przy każdym zapisanym wpływie/wydatku.
 
 Tryby (`mode`):
-    income_percent – X% każdego DOCHODU na koncie źródłowym trafia do celu/na konto,
-    roundup        – każdy WYDATEK zaokrąglany w górę do pełnych N zł, różnica jest odkładana
-                     (jak „zaokrąglenia” w Revolut).
+    income_percent  – X% każdego DOCHODU na koncie źródłowym trafia do celu/na konto,
+    expense_percent – X% każdego WYDATKU z konta źródłowego trafia do celu/na konto
+                      (np. 10%: zakup za 200 zł → 20 zł na oszczędności),
+    roundup         – „dopełnij do kwoty”: każdy WYDATEK dopełniany w górę do pełnych N zł,
+                      różnica jest odkładana (jak „zaokrąglenia” w Revolut; 23,40 zł przy 10 zł → 6,60 zł).
+Reguły działają przy wpisach dodawanych ręcznie, z telefonu i ze zleceń stałych.
 
 Cel reguły (`target_kind`): "account" (nazwa konta) albo "goal" (id celu).
 Reguła nie wykona się, gdy na koncie źródłowym brakuje środków.
@@ -20,9 +23,11 @@ from typing import Any, Dict, List, Optional, Tuple
 from src.finance.storage import now_iso, open_user_db
 
 MODES = {
-    "income_percent": "% każdego wpływu",
-    "roundup": "Zaokrąglanie wydatków",
+    "income_percent": "% każdego wpływu (dochodu)",
+    "expense_percent": "% każdego wydatku",
+    "roundup": "Dopełnij wydatek do pełnej kwoty",
 }
+PERCENT_MODES = ("income_percent", "expense_percent")
 log = logging.getLogger(__name__)
 
 
@@ -44,10 +49,10 @@ def get_autosave_rule(rule_id: int):
 def _validate(mode: str, value: float, source: str, target_kind: str, target: str) -> Optional[str]:
     if mode not in MODES:
         return "Nieznany tryb reguły."
-    if mode == "income_percent" and not (0 < value <= 100):
+    if mode in PERCENT_MODES and not (0 < value <= 100):
         return "Procent musi być z zakresu 0–100."
     if mode == "roundup" and value <= 0:
-        return "Krok zaokrąglenia musi być większy od zera."
+        return "Kwota dopełnienia musi być większa od zera."
     if target_kind not in ("account", "goal"):
         return "Cel reguły musi być kontem albo celem oszczędnościowym."
     if target_kind == "account" and target == source:
@@ -94,6 +99,8 @@ def compute_autosave_amount(mode: str, value: float, t_type: str, amount: float)
     amount = abs(float(amount))
     if mode == "income_percent" and t_type == "Dochód":
         return round(amount * float(value) / 100.0, 2)
+    if mode == "expense_percent" and t_type == "Wydatek":
+        return round(amount * float(value) / 100.0, 2)
     if mode == "roundup" and t_type == "Wydatek" and value > 0:
         rounded = math.ceil(round(amount / value, 6)) * value
         return round(rounded - amount, 2)
@@ -104,8 +111,10 @@ def describe_rule(rule: Any) -> str:
     r = dict(rule)
     if r["mode"] == "income_percent":
         how = f"{float(r['value']):g}% każdego wpływu"
+    elif r["mode"] == "expense_percent":
+        how = f"{float(r['value']):g}% każdego wydatku"
     else:
-        how = f"zaokrąglaj wydatki do {float(r['value']):g} zł"
+        how = f"dopełniaj wydatki do pełnych {float(r['value']):g} zł"
     return f"{r['source_account']}: {how}"
 
 

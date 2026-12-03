@@ -286,8 +286,7 @@ def _post_occurrence(conn: sqlite3.Connection, row: sqlite3.Row, due: date) -> N
         return
     category = normalize_category(conn, row["category"])
     post_entry(conn, day, r_type, category, account, row["name"], amount, note)
-    if r_type == "Dochód":
-        apply_autosave_rules(conn, account, r_type, amount, day, row["name"])
+    apply_autosave_rules(conn, account, r_type, amount, day, row["name"])  # % wpływu, % wydatku, dopełnianie
 
 
 def check_and_process_recurring(today: Optional[date] = None) -> int:
