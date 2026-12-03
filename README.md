@@ -43,8 +43,8 @@ Matrix Finance to kompleksowe narzędzie do prowadzenia **budżetu domowego poł
 * **Raporty** — bilans, porównanie z poprzednim miesiącem, trend 6 miesięcy, TOP koperty i sklepy.
 * **Drukowanie raportu miesięcznego** — raport HTML otwiera się w przeglądarce z oknem drukowania (można też zapisać jako PDF).
 
-### Synchronizacja z telefonem (OneDrive)
-Aplikacja na Androida — osobny projekt **[Matrix Finance Mobile](https://github.com/ArturKnopek/Matrix-Finance-Mobile)** (korzysta z tego samego silnika). Synchronizacja odbywa się przez plik w folderze OneDrive (bez własnego serwera):
+### Synchronizacja z telefonem (Dysk Google / OneDrive)
+Aplikacja na Androida — osobny projekt **[Matrix Finance Mobile](https://github.com/ArturKnopek/Matrix-Finance-Mobile)** (korzysta z tego samego silnika). Synchronizacja odbywa się przez plik we wspólnym folderze w chmurze — najlepiej **Dysk Google** (program „Dysk Google na komputer”), może być też OneDrive — bez własnego serwera:
 
 * komputer zapisuje zaszyfrowaną migawkę danych `MatrixFinance.mfsync` (po zalogowaniu, co 2 minuty, gdy coś się zmieniło, i przy wyjściu; ręcznie `Ctrl+Y`),
 * telefon wczytuje migawkę i odkłada swoje zmiany (wydatki, dochody, przelewy, wpłaty na cele, korekty sald i kopert) w pliku `*.mfops` w tym samym folderze,
@@ -53,7 +53,7 @@ Aplikacja na Androida — osobny projekt **[Matrix Finance Mobile](https://githu
 * zmiana, której nie da się wykonać (np. cel usunięty na komputerze), jest odrzucana i telefon o tym informuje,
 * oba pliki są szyfrowane hasłem synchronizacji (AES/Fernet, PBKDF2).
 
-Konfiguracja: *Ustawienia (9) → Synchronizacja z telefonem → Ustaw synchronizację* (folder OneDrive wykrywany automatycznie, hasło).
+Konfiguracja: *Ustawienia (9) → Synchronizacja z telefonem → Ustaw synchronizację* (folder Dysku Google / OneDrive wykrywany automatycznie, hasło; w oknie widać diagnostykę folderu — pliki telefonu, daty zmian, czy są nowe zmiany). Na telefonie z Androidem (aplikacja 1.8+): *Synchronizacja → Wskaż folder na Dysku Google* — raz; potem wszystko dzieje się samo.
 
 ### Stan początkowy (przy zakładaniu programu)
 *Ustawienia → Stan początkowy*: **tryb stanów początkowych** — korekty sald (`K`), istniejące lokaty („lokata już założona — bez przelewu”) i trwające kredyty zapisują się **bez wpisów w historii** i bez wpływu na budżet (w nagłówku widać „⚑ STAN POCZĄTKOWY”). Przycisk *Ustaw salda kont i celów* — wszystkie salda i stany celów w jednym oknie.
@@ -122,7 +122,7 @@ Dane: `~/.matrix_finance/` — zmienna `MATRIX_FINANCE_HOME` zmienia lokalizacj�
 | `O` | Koperty: odłóż wolne środki i reszty z kopert na oszczędności (konto lub cel) |
 | `Ctrl+P` | pauza / wznowienie zlecenia lub reguły |
 | `Ctrl+R` | odśwież, zaksięguj zaległe zlecenia, rozlicz lokaty |
-| `Ctrl+Y` | synchronizuj z telefonem (OneDrive) |
+| `Ctrl+Y` | synchronizuj z telefonem (Dysk Google / OneDrive) |
 | `P` / `G` / `C` | Raporty: drukuj / TXT / CSV |
 | `Enter` | otwórz / edytuj; w formularzu: następne pole (w ostatnim — zapis) |
 | `Ctrl+S` | zapisz formularz |
@@ -139,7 +139,7 @@ Dane: `~/.matrix_finance/` — zmienna `MATRIX_FINANCE_HOME` zmienia lokalizacj�
 src/finance/   silnik: storage (baza, schemat), ledger (transakcje, przelewy), envelopes (koperty),
                accounts (konta, lokaty, inwestycje), goals (cele), recurring (zlecenia),
                autosave (auto-oszczędzanie), analytics (doradca, kalendarz, wyszukiwanie),
-               data_io (eksport/import/druk), sync (synchronizacja z telefonem przez OneDrive)
+               data_io (eksport/import/druk), sync (synchronizacja z telefonem przez Dysk Google / OneDrive)
 src/core/      auth (hasła), vault (szyfrowanie na dysku), yubikey (2FA)
 src/ui/        theme (motywy), widgets (paski, kalendarz, animacja), smart_table, dialogs, forms
 src/views/     zakładki aplikacji

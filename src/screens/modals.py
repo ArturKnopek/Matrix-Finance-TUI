@@ -72,7 +72,7 @@ HELP_SECTIONS = [
         ("Własne konto", "Konta → ^N → Rodzaj „Własny rodzaj”: nazwa, grupa i właściwości do wyboru"),
         ("Ctrl+P", "pauza zlecenia / reguły"),
         ("Ctrl+R", "odśwież, zaksięguj zlecenia i rozlicz lokaty"),
-        ("Ctrl+Y", "synchronizuj z telefonem (OneDrive)"),
+        ("Ctrl+Y", "synchronizuj z telefonem (Dysk Google / OneDrive)"),
     ]),
     ("FORMULARZE", [
         ("Enter", "następne pole (w ostatnim — zapis)"),
@@ -348,46 +348,56 @@ class OpeningBalancesDialog(FormDialog):
 
 
 # =============================================================================
-# Synchronizacja z telefonem (OneDrive)
+# Synchronizacja z telefonem (Dysk Google / OneDrive)
 # =============================================================================
 
 class SyncSettingsDialog(FormDialog):
-    """Konfiguracja synchronizacji przez plik w folderze OneDrive."""
+    """Konfiguracja synchronizacji przez plik w folderze w chmurze (Dysk Google albo OneDrive)."""
 
     WIDE = True
     SAVE_LABEL = "ZAPISZ I SYNCHRONIZUJ"
 
     def __init__(self) -> None:
-        super().__init__("SYNCHRONIZACJA Z TELEFONEM (OneDrive)")
+        super().__init__("SYNCHRONIZACJA Z TELEFONEM (Dysk Google / OneDrive)")
 
     def compose_body(self) -> Iterable[Widget]:
         from src.finance import sync
 
         folder = sync.get_sync_setting(sync.SET_FOLDER) or str(sync.default_sync_folder())
         has_password = sync.is_configured()
-        yield Label("Komputer zapisuje zaszyfrowany plik MatrixFinance.mfsync w folderze OneDrive, a telefon "
-                    "odkłada tam swoje zmiany (pliki .mfops). Przy każdej synchronizacji komputer dopisuje zmiany "
-                    "z telefonu (każdą tylko raz) i zapisuje nową wersję danych.", classes="dialog-note")
+        yield Label("Komputer zapisuje zaszyfrowany plik MatrixFinance.mfsync w folderze w chmurze (najlepiej Dysk "
+                    "Google — program „Dysk Google na komputer”), a telefon zapisuje tam swoje zmiany (plik "
+                    "telefon-XXXXXX.mfops). Przy każdej synchronizacji komputer dopisuje zmiany z telefonu (każdą "
+                    "tylko raz) i zapisuje nową wersję danych.", classes="dialog-note")
         yield form_row("Folder:", Input(folder, id="f-folder", classes="row-input"))
-        detected = sync.onedrive_detected()
-        yield form_row("", Label(("✓ wykryto OneDrive" if detected else "⚠ nie wykryto OneDrive — wpisz folder"),
-                                 classes="row-value"))
+        clouds = sync.cloud_folders()
+        hint = ("wykryto: " + " · ".join(f"{name}: {path}" for name, path in clouds) if clouds
+                else "⚠ nie wykryto Dysku Google ani OneDrive — wpisz folder (np. G:\\Mój dysk\\MatrixFinance)")
+        yield form_row("", Label(hint, classes="row-value"))
         yield form_row("Hasło:", password_input("f-pass", "bez zmian" if has_password
                                                 else "min. 6 znaków — to samo wpiszesz w telefonie"))
         yield form_row("Powtórz:", password_input("f-pass2", "powtórz hasło"))
         yield form_row("", Checkbox("Automatycznie (start, co 2 min, wyjście)",
                                     id="f-auto", value=sync.get_sync_setting(sync.SET_AUTO, "1") == "1"),
                        classes="checkbox-row")
-        yield Label("Telefon: Matrix Finance → Synchronizacja → „Pobierz z OneDrive” → wybierz MatrixFinance.mfsync "
-                    "z tego folderu i wpisz to samo hasło. Zmiany z telefonu: „Wyślij do OneDrive” (zapisz plik "
-                    "w tym samym folderze).", classes="dialog-note")
+        yield Label("Telefon (Android, aplikacja 1.8+): Synchronizacja → to samo hasło → „Wskaż folder na Dysku "
+                    "Google” → plik MatrixFinance.mfsync z tego folderu, potem „Zapisz” pliku zmian w tym samym "
+                    "folderze. Dalej wszystko dzieje się samo (komputer: start, co 2 min, wyjście, Ctrl+Y). "
+                    "iPhone: „Pobierz dane” / „Wyślij zmiany” ręcznie.", classes="dialog-note")
+        try:
+            report = sync.folder_report(Path(folder)) if has_password else []
+        except Exception as e:  # diagnostyka nie może blokować okna
+            report = [f"Diagnostyka folderu: błąd {e}"]
+        if report:
+            yield Label("DIAGNOSTYKA — co widzi komputer w folderze:\n" + "\n".join("• " + x for x in report),
+                        classes="dialog-note")
 
     def submit_form(self) -> Any:
         from src.finance import sync
 
         folder = Path(self.value("f-folder") or "").expanduser()
         if not str(folder).strip() or str(folder) == ".":
-            raise FormError("Podaj folder (np. w OneDrive).", "f-folder")
+            raise FormError("Podaj folder (np. na Dysku Google: G:\\Mój dysk\\MatrixFinance).", "f-folder")
         try:
             folder.mkdir(parents=True, exist_ok=True)
         except OSError as e:

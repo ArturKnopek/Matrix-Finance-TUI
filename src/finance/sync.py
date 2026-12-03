@@ -93,8 +93,61 @@ def set_sync_setting(key: str, value: Any) -> None:
         set_setting_in(conn, key, value)
 
 
+GDRIVE_ROOTS = ("Mój dysk", "My Drive")
+
+
+def google_drive_root() -> Optional[Path]:
+    """„Mój dysk” z programu Dysk Google na komputer (Google Drive for desktop): Windows — dysk G: (albo inna litera),
+    macOS — ~/Library/CloudStorage/GoogleDrive-*, Linux — ~/Google Drive / ~/GoogleDrive. None = nie wykryto."""
+    candidates: List[Path] = []
+    if os.name == "nt":
+        for letter in "GHIJKLMNOPQRSTUVWXYZDEF":
+            candidates += [Path(f"{letter}:/") / name for name in GDRIVE_ROOTS]
+    home = Path.home()
+    cloud = home / "Library" / "CloudStorage"
+    if cloud.is_dir():
+        for root in sorted(cloud.glob("GoogleDrive-*")):
+            candidates += [root / name for name in GDRIVE_ROOTS]
+    for base in (home / "Google Drive", home / "GoogleDrive", home / "Dysk Google"):
+        candidates += [base / name for name in GDRIVE_ROOTS] + [base]
+    for path in candidates:
+        try:
+            if path.is_dir():
+                return path
+        except OSError:  # np. odłączony dysk sieciowy
+            continue
+    return None
+
+
+def onedrive_root() -> Optional[Path]:
+    for var in ("OneDrive", "OneDriveConsumer", "OneDriveCommercial"):
+        root = os.environ.get(var, "").strip()
+        if root and Path(root).is_dir():
+            return Path(root)
+    for name in ("OneDrive", "OneDrive - Personal"):
+        candidate = Path.home() / name
+        if candidate.is_dir():
+            return candidate
+    return None
+
+
+def cloud_folders() -> List[Tuple[str, Path]]:
+    """Wykryte foldery w chmurze (do podpowiedzi w ustawieniach): Dysk Google, OneDrive."""
+    out: List[Tuple[str, Path]] = []
+    gdrive = google_drive_root()
+    if gdrive:
+        out.append(("Dysk Google", gdrive / "MatrixFinance"))
+    onedrive = onedrive_root()
+    if onedrive:
+        out.append(("OneDrive", onedrive / "MatrixFinance"))
+    return out
+
+
 def default_sync_folder() -> Path:
-    """Folder w OneDrive (Windows: zmienne OneDrive / OneDriveConsumer / OneDriveCommercial)."""
+    """Folder synchronizacji: Dysk Google (jeśli zainstalowany), potem OneDrive (Windows: zmienne OneDrive / …)."""
+    gdrive = google_drive_root()
+    if gdrive:
+        return gdrive / "MatrixFinance"
     for var in ("OneDrive", "OneDriveConsumer", "OneDriveCommercial"):
         root = os.environ.get(var, "").strip()
         if root and Path(root).is_dir():
@@ -108,6 +161,38 @@ def default_sync_folder() -> Path:
 
 def onedrive_detected() -> bool:
     return default_sync_folder().parent.is_dir()
+
+
+def folder_report(folder: Optional[Path] = None) -> List[str]:
+    """Diagnostyka folderu synchronizacji: co widzi komputer (pliki, rozmiary, daty zmian, stan pliku telefonu)."""
+    folder = Path(folder or get_sync_setting(SET_FOLDER) or default_sync_folder()).expanduser()
+    out = [f"Folder: {folder}" + ("" if folder.is_dir() else " — NIE ISTNIEJE")]
+    if not folder.is_dir():
+        return out
+
+    def stamp(p: Path) -> str:
+        try:
+            return datetime.fromtimestamp(p.stat().st_mtime).strftime("%d.%m %H:%M:%S")
+        except OSError:
+            return "?"
+
+    snap = folder / SNAPSHOT_FILE
+    out.append(f"{SNAPSHOT_FILE}: " + (f"{snap.stat().st_size} B, zmieniony {stamp(snap)}" if snap.exists()
+                                       else "brak (zostanie utworzony przy synchronizacji)"))
+    files = _ops_files(folder)
+    if not files:
+        out.append("Pliki zmian z telefonu (.mfops): brak — telefon jeszcze nic nie zapisał w tym folderze.")
+    for path in files:
+        live = bool(LIVE_OPS_FILE.match(path.name))
+        known = _file_digest(path) == get_sync_setting(_live_key(path)) if live else False
+        where = "" if path.parent == folder else f" (w folderze nadrzędnym {path.parent.name})"
+        out.append(f"{path.name}{where}: {path.stat().st_size} B, zmieniony {stamp(path)}"
+                   + (" — stały plik telefonu, " + ("bez zmian od ostatniej synchronizacji" if known
+                                                     else "NOWE ZMIANY do dopisania") if live else
+                      " — jednorazowy (po dopisaniu trafi do „przetworzone”)"))
+    last, info = get_sync_setting(SET_LAST), get_sync_setting(SET_LAST_INFO)
+    out.append(f"Ostatnia synchronizacja: {format_stamp(last) if last else '—'}" + (f" — {info}" if info else ""))
+    return out
 
 
 def device_id() -> str:
@@ -477,7 +562,8 @@ def _ops_files(folder: Path) -> List[Path]:
     return sorted(files, key=lambda p: p.stat().st_mtime)
 
 
-LIVE_OPS_FILE = re.compile(r"^telefon-[0-9a-f]{6}\.mfops$")
+# stały plik telefonu; „ (1)” dopisuje okno „Zapisz” na telefonie albo Dysk Google, gdy plik o tej nazwie już był
+LIVE_OPS_FILE = re.compile(r"^telefon-[0-9a-f]{6}( \(\d+\))?\.mfops$")
 
 
 def _live_key(path: Path) -> str:

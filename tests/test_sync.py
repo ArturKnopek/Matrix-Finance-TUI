@@ -187,7 +187,7 @@ def test_ops_file_uploaded_one_level_up_is_found(devices):
     sync.record_op("tx.add", {"uid": sync.new_uid("tx"), "date": f"{YM}-11", "type": "Wydatek",
                               "category": "Jedzenie", "account": "Karta", "shop": "Żabka", "amount": 7, "desc": ""})
     d.use("phone")
-    (d.folder.parent / "telefon-abc123 (1).mfops").write_bytes(sync.build_ops_file(PASSWORD))
+    (d.folder.parent / "telefon-abc123-kopia.mfops").write_bytes(sync.build_ops_file(PASSWORD))  # jednorazowy
     d.use("pc")
     result = sync.sync_folder_now(d.folder)
     assert len(result.applied) == 1
@@ -291,3 +291,38 @@ def test_phone_saving_to_goal(devices):
     sync.sync_folder_now(d.folder)
     assert float(goals.get_all_piggy_banks()[0]["current_amount"]) == 70
     assert ledger.get_transaction_by_uid(f"{group}:goal") is not None
+
+
+def test_live_phone_file_with_copy_suffix_stays_in_place(devices):
+    """2.3.9: „telefon-xxxxxx (1).mfops” (okno „Zapisz” na telefonie / Dysk Google przy istniejącej nazwie) to stały
+    plik telefonu — zostaje w folderze (telefon dalej go nadpisuje), a niezmieniony nie jest czytany ponownie."""
+    d = devices
+    sync.sync_folder_now(d.folder)
+    _phone_pull(d)
+    sync.record_op("tx.add", {"uid": sync.new_uid("tx"), "date": f"{YM}-11", "type": "Wydatek",
+                              "category": "Jedzenie", "account": "Karta", "shop": "Netto", "amount": 12,
+                              "desc": ""})
+    name = sync.ops_file_name().replace(".mfops", " (1).mfops")
+    _phone_push(d, name)
+    d.use("pc")
+    result = sync.sync_folder_now(d.folder)
+    assert len(result.applied) == 1 and (d.folder / name).exists()
+    again = sync.sync_folder_now(d.folder)
+    assert again.processed_files == 0  # bez zmian — pominięty
+    report = "\n".join(sync.folder_report(d.folder))
+    assert name in report and "bez zmian od ostatniej synchronizacji" in report and sync.SNAPSHOT_FILE in report
+
+
+def test_google_drive_folder_detected(monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    for var in ("OneDrive", "OneDriveConsumer", "OneDriveCommercial"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setattr(sync.os, "name", "posix")
+    assert sync.google_drive_root() is None
+    root = tmp_path / "Library" / "CloudStorage" / "GoogleDrive-jan@example.com" / "My Drive"
+    root.mkdir(parents=True)
+    assert sync.google_drive_root() == root
+    assert sync.default_sync_folder() == root / "MatrixFinance"
+    (tmp_path / "OneDrive").mkdir()
+    assert [name for name, _ in sync.cloud_folders()] == ["Dysk Google", "OneDrive"]

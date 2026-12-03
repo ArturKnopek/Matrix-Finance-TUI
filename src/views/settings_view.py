@@ -65,7 +65,7 @@ class SettingsView(ViewMixin, VerticalScroll):
                                     "w historii", id="chk-opening"), classes="checkbox-row")
         yield form_row("", Button("USTAW SALDA KONT I CELÓW…", id="btn-opening", classes="btn-inline"))
 
-        yield Label("SYNCHRONIZACJA Z TELEFONEM (OneDrive)", classes="section-title")
+        yield Label("SYNCHRONIZACJA Z TELEFONEM (Dysk Google / OneDrive)", classes="section-title")
         yield form_row("Stan:", Label("", id="set-sync-status", classes="row-value"))
         yield form_row("", Button("USTAW SYNCHRONIZACJĘ", id="btn-sync-setup", classes="btn-inline"))
         yield form_row("", Button("SYNCHRONIZUJ TERAZ (Ctrl+Y)", id="btn-sync-now", classes="btn-inline"))
@@ -131,7 +131,7 @@ class SettingsView(ViewMixin, VerticalScroll):
         p = palette()
         label = self.query_one("#set-sync-status", Label)
         if not sync.is_configured():
-            label.update(Text("wyłączona — ustaw folder OneDrive i hasło", style=p.muted))
+            label.update(Text("wyłączona — ustaw folder (Dysk Google / OneDrive) i hasło", style=p.muted))
             return
         last = sync.get_sync_setting(sync.SET_LAST)
         info = sync.get_sync_setting(sync.SET_LAST_INFO)
