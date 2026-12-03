@@ -96,13 +96,17 @@ def set_sync_setting(key: str, value: Any) -> None:
 GDRIVE_ROOTS = ("Mój dysk", "My Drive")
 
 
+def _drive_letter_roots() -> List[Path]:
+    """Windows: „Mój dysk” na literze dysku programu Dysk Google (zwykle G:)."""
+    if os.name != "nt":
+        return []
+    return [Path(f"{letter}:/") / name for letter in "GHIJKLMNOPQRSTUVWXYZDEF" for name in GDRIVE_ROOTS]
+
+
 def google_drive_root() -> Optional[Path]:
     """„Mój dysk” z programu Dysk Google na komputer (Google Drive for desktop): Windows — dysk G: (albo inna litera),
     macOS — ~/Library/CloudStorage/GoogleDrive-*, Linux — ~/Google Drive / ~/GoogleDrive. None = nie wykryto."""
-    candidates: List[Path] = []
-    if os.name == "nt":
-        for letter in "GHIJKLMNOPQRSTUVWXYZDEF":
-            candidates += [Path(f"{letter}:/") / name for name in GDRIVE_ROOTS]
+    candidates: List[Path] = _drive_letter_roots()
     home = Path.home()
     cloud = home / "Library" / "CloudStorage"
     if cloud.is_dir():

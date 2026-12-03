@@ -318,7 +318,7 @@ def test_google_drive_folder_detected(monkeypatch, tmp_path):
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
     for var in ("OneDrive", "OneDriveConsumer", "OneDriveCommercial"):
         monkeypatch.delenv(var, raising=False)
-    monkeypatch.setattr(sync.os, "name", "posix")
+    monkeypatch.setattr(sync, "_drive_letter_roots", lambda: [])  # bez prawdziwego G:\ na komputerze z testami
     assert sync.google_drive_root() is None
     root = tmp_path / "Library" / "CloudStorage" / "GoogleDrive-jan@example.com" / "My Drive"
     root.mkdir(parents=True)
