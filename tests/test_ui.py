@@ -320,6 +320,41 @@ def test_corrections_from_views(user_db):
     assert sum(e["adjustment"] for e in envelopes.get_envelope_overview(month)) == pytest.approx(40.0)
 
 
+def test_sync_settings_cloud_buttons(user_db, tmp_path, monkeypatch):
+    """Wybór dysku przyciskami: Dysk Google / OneDrive (wykryte) wpisują folder, „Inny folder” czyści pole."""
+    from src.finance import sync
+
+    db = user_db
+    gdrive, onedrive = tmp_path / "G" / "Mój dysk", tmp_path / "OneDrive"
+    gdrive.mkdir(parents=True)
+    onedrive.mkdir()
+    monkeypatch.setattr(sync, "google_drive_root", lambda: gdrive)
+    monkeypatch.setattr(sync, "onedrive_root", lambda: onedrive)
+
+    async def scenario():
+        app = _app()
+        async with app.run_test(size=(140, 50)) as pilot:
+            await _open_dashboard(app, pilot, db)
+            await pilot.press("ctrl+y")
+            await pilot.pause(0.3)
+            dlg = app.screen
+            assert type(dlg).__name__ == "SyncSettingsDialog"
+            field = dlg.query_one("#f-folder")
+            dlg.query_one("#btn-cloud-onedrive").press()
+            await pilot.pause(0.2)
+            assert field.value == str(onedrive / "MatrixFinance")
+            assert "OneDrive" in str(dlg.query_one("#f-cloud-hint").render())
+            dlg.query_one("#btn-cloud-gdrive").press()
+            await pilot.pause(0.2)
+            assert field.value == str(gdrive / "MatrixFinance")
+            assert "Dysk Google" in str(dlg.query_one("#f-cloud-hint").render())
+            dlg.query_one("#btn-cloud-other").press()
+            await pilot.pause(0.2)
+            assert field.value == "" and type(app.screen).__name__ == "SyncSettingsDialog"
+
+    asyncio.run(scenario())
+
+
 def test_sync_settings_dialog_and_ctrl_y(user_db, tmp_path):
     db = user_db
     folder = tmp_path / "OneDrive" / "MatrixFinance"

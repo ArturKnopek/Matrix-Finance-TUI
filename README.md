@@ -43,7 +43,7 @@ Matrix Finance to kompleksowe narzędzie do prowadzenia **budżetu domowego poł
 * **Raporty** — bilans, porównanie z poprzednim miesiącem, trend 6 miesięcy, TOP koperty i sklepy.
 * **Drukowanie raportu miesięcznego** — raport HTML otwiera się w przeglądarce z oknem drukowania (można też zapisać jako PDF).
 
-### Synchronizacja z telefonem (Dysk Google / OneDrive)
+### Synchronizacja z telefonem (Dysk Google / OneDrive / inny folder)
 Aplikacja na Androida — osobny projekt **[Matrix Finance Mobile](https://github.com/ArturKnopek/Matrix-Finance-Mobile)** (korzysta z tego samego silnika). Synchronizacja odbywa się przez plik we wspólnym folderze w chmurze — najlepiej **Dysk Google** (program „Dysk Google na komputer”), może być też OneDrive — bez własnego serwera:
 
 * komputer zapisuje zaszyfrowaną migawkę danych `MatrixFinance.mfsync` (po zalogowaniu, co 2 minuty, gdy coś się zmieniło, i przy wyjściu; ręcznie `Ctrl+Y`),
@@ -53,7 +53,7 @@ Aplikacja na Androida — osobny projekt **[Matrix Finance Mobile](https://githu
 * zmiana, której nie da się wykonać (np. cel usunięty na komputerze), jest odrzucana i telefon o tym informuje,
 * oba pliki są szyfrowane hasłem synchronizacji (AES/Fernet, PBKDF2).
 
-Konfiguracja: *Ustawienia (9) → Synchronizacja z telefonem → Ustaw synchronizację* (folder Dysku Google / OneDrive wykrywany automatycznie, hasło; w oknie widać diagnostykę folderu — pliki telefonu, daty zmian, czy są nowe zmiany). Na telefonie z Androidem (aplikacja 1.8+): *Synchronizacja → Wskaż folder na Dysku Google* — raz; potem wszystko dzieje się samo.
+Konfiguracja: *Ustawienia (9) → Synchronizacja z telefonem → Ustaw synchronizację* → **wybór dysku przyciskiem: DYSK GOOGLE / ONEDRIVE** (wykryte foldery wpisują się same) albo **INNY FOLDER** (np. Dropbox, dysk sieciowy), hasło; pod folderem widać, na jakim dysku jest i co wybrać na telefonie, a niżej diagnostykę folderu (pliki telefonu, daty zmian, czy są nowe zmiany). Na telefonie z Androidem (aplikacja 1.8.1+): *Synchronizacja →* przycisk **tego samego dysku** (Dysk Google / OneDrive / Inne miejsce) — raz; potem wszystko dzieje się samo. OneDrive na Androidzie nie pozwala innym aplikacjom tworzyć plików, więc telefon tworzy swój plik raz przez *Udostępnij › OneDrive* i od razu go wskazuje (aplikacja prowadzi przez to sama).
 
 ### Stan początkowy (przy zakładaniu programu)
 *Ustawienia → Stan początkowy*: **tryb stanów początkowych** — korekty sald (`K`), istniejące lokaty („lokata już założona — bez przelewu”) i trwające kredyty zapisują się **bez wpisów w historii** i bez wpływu na budżet (w nagłówku widać „⚑ STAN POCZĄTKOWY”). Przycisk *Ustaw salda kont i celów* — wszystkie salda i stany celów w jednym oknie.

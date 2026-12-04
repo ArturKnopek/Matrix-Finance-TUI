@@ -147,6 +147,23 @@ def cloud_folders() -> List[Tuple[str, Path]]:
     return out
 
 
+def cloud_of(folder: Path) -> str:
+    """Na jakim dysku jest folder: „Dysk Google”, „OneDrive” albo „" (inny folder, np. Dropbox, dysk sieciowy)."""
+    try:
+        target = Path(folder).expanduser().resolve()
+    except (OSError, RuntimeError):
+        return ""
+    for name, root in (("Dysk Google", google_drive_root()), ("OneDrive", onedrive_root())):
+        if root is None:
+            continue
+        try:
+            target.relative_to(Path(root).resolve())
+            return name
+        except (ValueError, OSError, RuntimeError):
+            continue
+    return ""
+
+
 def default_sync_folder() -> Path:
     """Folder synchronizacji: Dysk Google (jeśli zainstalowany), potem OneDrive (Windows: zmienne OneDrive / …)."""
     gdrive = google_drive_root()

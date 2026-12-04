@@ -352,38 +352,41 @@ class OpeningBalancesDialog(FormDialog):
 # =============================================================================
 
 class SyncSettingsDialog(FormDialog):
-    """Konfiguracja synchronizacji przez plik w folderze w chmurze (Dysk Google albo OneDrive)."""
+    """Konfiguracja synchronizacji przez plik w folderze w chmurze: wybór dysku (Dysk Google, OneDrive, inny folder)."""
 
     WIDE = True
     SAVE_LABEL = "ZAPISZ I SYNCHRONIZUJ"
+    CLOUDS = (("Dysk Google", "btn-cloud-gdrive"), ("OneDrive", "btn-cloud-onedrive"))
 
     def __init__(self) -> None:
-        super().__init__("SYNCHRONIZACJA Z TELEFONEM (Dysk Google / OneDrive)")
+        super().__init__("SYNCHRONIZACJA Z TELEFONEM — wybór dysku")
 
     def compose_body(self) -> Iterable[Widget]:
         from src.finance import sync
 
         folder = sync.get_sync_setting(sync.SET_FOLDER) or str(sync.default_sync_folder())
         has_password = sync.is_configured()
-        yield Label("Komputer zapisuje zaszyfrowany plik MatrixFinance.mfsync w folderze w chmurze (najlepiej Dysk "
-                    "Google — program „Dysk Google na komputer”), a telefon zapisuje tam swoje zmiany (plik "
-                    "telefon-XXXXXX.mfops). Przy każdej synchronizacji komputer dopisuje zmiany z telefonu (każdą "
-                    "tylko raz) i zapisuje nową wersję danych.", classes="dialog-note")
+        detected = dict(sync.cloud_folders())
+        yield Label("Wybierz dysk w chmurze, przez który komputer i telefon wymieniają dane. Komputer zapisuje tam "
+                    "zaszyfrowany plik MatrixFinance.mfsync, a telefon swoje zmiany (telefon-XXXXXX.mfops). Na "
+                    "telefonie wybierz TEN SAM dysk i folder.", classes="dialog-note")
+        buttons = [Button(name.upper() if name in detected else f"{name.upper()} (nie wykryto)", id=bid,
+                          classes="btn-inline", disabled=name not in detected) for name, bid in self.CLOUDS]
+        buttons.append(Button("INNY FOLDER", id="btn-cloud-other", classes="btn-inline"))
+        yield form_row("Dysk:", *buttons)
         yield form_row("Folder:", Input(folder, id="f-folder", classes="row-input"))
-        clouds = sync.cloud_folders()
-        hint = ("wykryto: " + " · ".join(f"{name}: {path}" for name, path in clouds) if clouds
-                else "⚠ nie wykryto Dysku Google ani OneDrive — wpisz folder (np. G:\\Mój dysk\\MatrixFinance)")
-        yield form_row("", Label(hint, classes="row-value"))
+        yield form_row("", Label(self._cloud_hint(folder), id="f-cloud-hint", classes="row-value"))
         yield form_row("Hasło:", password_input("f-pass", "bez zmian" if has_password
                                                 else "min. 6 znaków — to samo wpiszesz w telefonie"))
         yield form_row("Powtórz:", password_input("f-pass2", "powtórz hasło"))
         yield form_row("", Checkbox("Automatycznie (start, co 2 min, wyjście)",
                                     id="f-auto", value=sync.get_sync_setting(sync.SET_AUTO, "1") == "1"),
                        classes="checkbox-row")
-        yield Label("Telefon (Android, aplikacja 1.8+): Synchronizacja → to samo hasło → „Wskaż folder na Dysku "
-                    "Google” → plik MatrixFinance.mfsync z tego folderu, potem „Zapisz” pliku zmian w tym samym "
-                    "folderze. Dalej wszystko dzieje się samo (komputer: start, co 2 min, wyjście, Ctrl+Y). "
-                    "iPhone: „Pobierz dane” / „Wyślij zmiany” ręcznie.", classes="dialog-note")
+        yield Label("Telefon (Android 1.8.1+): Synchronizacja → to samo hasło → przycisk TEGO SAMEGO dysku (Dysk "
+                    "Google / OneDrive / Inne miejsce) → plik MatrixFinance.mfsync z tego folderu, potem plik zmian "
+                    "w tym samym folderze. Dalej wszystko dzieje się samo (komputer: start, co 2 min, wyjście, "
+                    "Ctrl+Y). iPhone: „Pobierz dane” / „Wyślij zmiany” ręcznie (Pliki › ten sam dysk).",
+                    classes="dialog-note")
         try:
             report = sync.folder_report(Path(folder)) if has_password else []
         except Exception as e:  # diagnostyka nie może blokować okna
@@ -392,12 +395,48 @@ class SyncSettingsDialog(FormDialog):
             yield Label("DIAGNOSTYKA — co widzi komputer w folderze:\n" + "\n".join("• " + x for x in report),
                         classes="dialog-note")
 
+    @staticmethod
+    def _cloud_hint(folder: str) -> str:
+        from src.finance import sync
+
+        if not str(folder or "").strip():
+            return "wpisz folder (np. D:\\Dropbox\\MatrixFinance albo dysk sieciowy)"
+        name = sync.cloud_of(Path(folder))
+        if name:
+            return f"✓ folder na dysku: {name} — na telefonie wybierz „{name}”"
+        clouds = sync.cloud_folders()
+        if not clouds:
+            return "inny folder — nie wykryto Dysku Google ani OneDrive na tym komputerze"
+        return "inny folder (nie Dysk Google / OneDrive) — na telefonie wybierz „Inne miejsce”"
+
+    def on_input_changed(self, event: Input.Changed) -> None:
+        if event.input.id == "f-folder":
+            self.query_one("#f-cloud-hint", Label).update(self._cloud_hint(event.value))
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        from src.finance import sync
+
+        bid = event.button.id or ""
+        if not bid.startswith("btn-cloud-"):
+            super().on_button_pressed(event)
+            return
+        event.stop()
+        field = self.query_one("#f-folder", Input)
+        if bid == "btn-cloud-other":
+            field.value = ""
+        else:
+            name = next(n for n, b in self.CLOUDS if b == bid)
+            path = dict(sync.cloud_folders()).get(name)
+            if path:
+                field.value = str(path)
+        field.focus()
+
     def submit_form(self) -> Any:
         from src.finance import sync
 
         folder = Path(self.value("f-folder") or "").expanduser()
         if not str(folder).strip() or str(folder) == ".":
-            raise FormError("Podaj folder (np. na Dysku Google: G:\\Mój dysk\\MatrixFinance).", "f-folder")
+            raise FormError("Wybierz dysk albo wpisz folder (np. G:\\Mój dysk\\MatrixFinance).", "f-folder")
         try:
             folder.mkdir(parents=True, exist_ok=True)
         except OSError as e:
@@ -417,7 +456,8 @@ class SyncSettingsDialog(FormDialog):
             result = sync.sync_folder_now(folder)
         except Exception as e:
             raise FormError(f"Zapisano ustawienia, ale synchronizacja nie powiodła się: {e}")
-        return {"message": f"Synchronizacja: {result.summary()}\n{folder}"}
+        where = sync.cloud_of(folder) or "inny folder"
+        return {"message": f"Synchronizacja ({where}): {result.summary()}\n{folder}"}
 
 
 # =============================================================================

@@ -326,3 +326,14 @@ def test_google_drive_folder_detected(monkeypatch, tmp_path):
     assert sync.default_sync_folder() == root / "MatrixFinance"
     (tmp_path / "OneDrive").mkdir()
     assert [name for name, _ in sync.cloud_folders()] == ["Dysk Google", "OneDrive"]
+
+
+def test_cloud_of_folder(monkeypatch, tmp_path):
+    gdrive, onedrive = tmp_path / "G" / "Mój dysk", tmp_path / "OneDrive"
+    gdrive.mkdir(parents=True)
+    onedrive.mkdir()
+    monkeypatch.setattr(sync, "google_drive_root", lambda: gdrive)
+    monkeypatch.setattr(sync, "onedrive_root", lambda: onedrive)
+    assert sync.cloud_of(gdrive / "MatrixFinance") == "Dysk Google"
+    assert sync.cloud_of(onedrive / "MatrixFinance") == "OneDrive"
+    assert sync.cloud_of(tmp_path / "Dropbox" / "MatrixFinance") == ""

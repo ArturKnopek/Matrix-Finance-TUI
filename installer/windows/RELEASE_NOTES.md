@@ -13,6 +13,8 @@ Pobierz **`MatrixFinance-Setup-<wersja>.exe`** (poniżej, w sekcji *Assets*) i u
 
 Wymagania: Windows 10 lub 11, 64-bit. Instalacja cicha: `MatrixFinance-Setup-<wersja>.exe /S`.
 
+**Nowe w 2.3.10:** okno *Synchronizacja z telefonem* ma **wybór dysku przyciskami** — **DYSK GOOGLE**, **ONEDRIVE** (wykryte na tym komputerze; folder MatrixFinance wpisuje się sam) albo **INNY FOLDER** (np. Dropbox, dysk sieciowy). Pod polem folderu widać, na jakim dysku on jest i który przycisk wybrać na telefonie. Współpraca z aplikacją na telefon 1.8.1 (Android: ten sam wybór dysku — Dysk Google / OneDrive / Inne miejsce).
+
 **Nowe w 2.3.9:** synchronizacja z telefonem przez **Dysk Google** — folder „Mój dysk › MatrixFinance” z programu *Dysk Google na komputer* jest wykrywany automatycznie (G:, macOS, Linux); w oknie *Synchronizacja z telefonem* **diagnostyka folderu** (plik dla telefonu, pliki zmian telefonu z datą zmiany i informacją, czy czekają nowe zmiany, wynik ostatniej synchronizacji). Plik telefonu z dopiskiem „ (1)” (gdy telefon zapisał go obok istniejącego) jest traktowany jak stały plik telefonu i zostaje w folderze. Współpraca z aplikacją na telefon 1.8 (Android: jeden przycisk „Wskaż folder na Dysku Google”, potem synchronizacja sama).
 
 **Nowe w 2.3.8:** naprawione **zawieszanie się programu przy filtrowaniu transakcji** po kopercie lub koncie. Auto-oszczędzanie: nowy tryb **„% każdego wydatku”** (np. 10% — zakup za 200 zł odkłada 20 zł na konto oszczędnościowe albo cel), zaokrąglanie przemianowane na **„Dopełnij wydatek do pełnej kwoty”** (pole „Dopełnij do (zł)” i przykład w oknie reguły); reguły działają też dla wydatków i wpływów ze zleceń stałych.
